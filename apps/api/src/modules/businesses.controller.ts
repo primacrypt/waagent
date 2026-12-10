@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Inject, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Inject, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { UnsupportedFileError } from '@ordexhaust/ai';
 import { z } from 'zod';
 import type { Container } from '@ordexhaust/runtime';
 import { AuthUser, CurrentUser, assertRole } from '../auth/auth';
@@ -20,6 +21,13 @@ const Ingest = z.object({
   format: z.enum(['text', 'csv', 'faq']),
   content: z.string().min(1).max(2_000_000),
   filename: z.string().optional(),
+});
+
+const IngestFile = z.object({
+  title: z.string().min(1).max(200),
+  kind: z.enum(['faq', 'product', 'policy', 'general']),
+  filename: z.string().min(3).max(255),
+  dataBase64: z.string().min(4).max(20_000_000), // ~15 MB file
 });
 
 @Controller('businesses')
@@ -68,6 +76,21 @@ export class BusinessesController {
   async ingest(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     assertRole(user, id, 'admin');
     return this.app.knowledge.ingest({ businessId: id, userId: user.id, ...parse(Ingest, body) });
+  }
+
+  /** PDF, Word (.docx), Excel (.xlsx), CSV or TXT, sent as base64 JSON. Becomes a draft like any other document. */
+  @Post(':id/knowledge/file')
+  async ingestFile(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    assertRole(user, id, 'admin');
+    const b = parse(IngestFile, body);
+    try {
+      return await this.app.knowledge.ingestFile({ businessId: id, userId: user.id, title: b.title, kind: b.kind, filename: b.filename, data: Buffer.from(b.dataBase64, 'base64') });
+    } catch (e) {
+      if (e instanceof UnsupportedFileError) throw new BadRequestException(e.message);
+      if ((e as Error).message === 'document has no content') throw new BadRequestException('File tidak berisi teks yang bisa dipakai.');
+      if (/Embedding provider/.test((e as Error).message)) throw e;
+      throw new BadRequestException(`File tidak bisa dibaca: ${(e as Error).message.slice(0, 200)}`);
+    }
   }
 
   @Post(':id/knowledge/:docId/publish')

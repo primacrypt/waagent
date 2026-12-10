@@ -38,4 +38,4 @@ echo
 echo "  Login dashboard : $ADMIN_EMAIL"
 echo "  Password awal   : $ADMIN_PW"
 echo
-echo "Simpan password ini sekarang. Isi ANTHROPIC_API_KEY dan VOYAGE_API_KEY di .env bila sudah punya."
+echo "Simpan password ini sekarang. Isi ANTHROPIC_API_KEY dan OPENAI_API_KEY di .env bila sudah punya."

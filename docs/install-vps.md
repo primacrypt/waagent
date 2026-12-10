@@ -13,7 +13,7 @@ Waktu yang dibutuhkan sekitar 30–45 menit, sebagian besar menunggu proses buil
 | Domain | Satu domain atau subdomain, misalnya `cs.tokoanda.com`. |
 | GitHub | Akses ke repo `primacrypt/waagent` (repo private). |
 | Email admin | Email untuk login dashboard dan untuk notifikasi sertifikat SSL. |
-| Opsional | `ANTHROPIC_API_KEY` dan `VOYAGE_API_KEY`. Boleh diisi belakangan. Tanpa keduanya aplikasi tetap jalan, tetapi AI hanya membalas teks contoh. |
+| Opsional | `ANTHROPIC_API_KEY` (AI balasan) dan `OPENAI_API_KEY` (pencarian knowledge). Boleh diisi belakangan. Tanpa keduanya aplikasi tetap jalan, tetapi AI hanya membalas teks contoh. |
 
 WhatsApp belum perlu disiapkan. Aplikasi berjalan dalam mode uji (`mock`) sampai BSP dipilih.
 
@@ -127,7 +127,7 @@ Jika sudah punya API key, masukkan sekarang (boleh juga nanti, lihat langkah 11)
 nano .env
 ```
 
-Cari baris `ANTHROPIC_API_KEY=` dan `VOYAGE_API_KEY=`, isi nilainya, simpan dengan `Ctrl+O`, `Enter`, lalu keluar dengan `Ctrl+X`.
+Cari baris `ANTHROPIC_API_KEY=` dan `OPENAI_API_KEY=`, isi nilainya, simpan dengan `Ctrl+O`, `Enter`, lalu keluar dengan `Ctrl+X`.
 
 File `.env` berisi semua rahasia. Jangan dibagikan dan jangan di-commit ke GitHub.
 
@@ -232,7 +232,8 @@ dc up -d --force-recreate ordexhaust-api ordexhaust-message-worker ordexhaust-ai
 | Variabel | Dari mana |
 | --- | --- |
 | `ANTHROPIC_API_KEY` | https://console.anthropic.com, menu API Keys |
-| `VOYAGE_API_KEY` | https://dashboard.voyageai.com, menu API Keys |
+| `OPENAI_API_KEY` | https://platform.openai.com/api-keys (untuk embedding pencarian knowledge) |
+| `EMBEDDING_PROVIDER`, `VOYAGE_API_KEY` | Opsional, jika ingin memakai Voyage AI untuk embedding. Setelah mengganti, buka Training > Indeks pencarian > Index ulang. |
 | `WHATSAPP_PROVIDER`, `WA_*` | Setelah BSP dipilih, lihat [deployment.md bagian 3](deployment.md#3-hubungkan-whatsapp-lewat-bsp-coexistence) |
 
 Setelah mengisi nomor WhatsApp asli (`WA_PHONE_NUMBER_ID`), jalankan lagi langkah 9 agar nomor itu terdaftar di database.

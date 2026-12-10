@@ -1,5 +1,5 @@
 import { Pool, withTx } from '@ordexhaust/db';
-import { EmbeddingProvider, chunkCsv, chunkFaq, chunkText, Chunk } from '@ordexhaust/ai';
+import { EmbeddingProvider, chunkCsv, chunkFaq, chunkText, chunksFromFile, Chunk, UploadKind } from '@ordexhaust/ai';
 
 export const toVector = (v: number[]) => `[${v.join(',')}]`;
 
@@ -19,6 +19,16 @@ export class KnowledgeService {
   /** Parse + chunk + embed into a new DRAFT version. Nothing is used by the AI until published. */
   async ingest(i: IngestInput) {
     const chunks: Chunk[] = i.format === 'csv' ? chunkCsv(i.content) : i.format === 'faq' ? chunkFaq(i.content) : chunkText(i.content);
+    return this.ingestChunks(i, chunks);
+  }
+
+  /** Uploaded file (PDF, DOCX, XLSX, CSV, TXT) -> text/rows -> same draft flow as ingest(). */
+  async ingestFile(i: { businessId: string; title: string; kind: UploadKind; filename: string; data: Buffer; userId?: string }) {
+    const chunks = await chunksFromFile(i.filename, i.data, i.kind);
+    return this.ingestChunks(i, chunks);
+  }
+
+  private async ingestChunks(i: { businessId: string; title: string; kind: string; filename?: string; userId?: string }, chunks: Chunk[]) {
     if (!chunks.length) throw new Error('document has no content');
     const vectors: number[][] = [];
     for (let k = 0; k < chunks.length; k += 64) vectors.push(...(await this.embeddings.embed(chunks.slice(k, k + 64).map((c) => `${i.title}\n${c.content}`))));
@@ -30,13 +40,14 @@ export class KnowledgeService {
       );
       const docId = doc.rows[0].id;
       for (let k = 0; k < chunks.length; k++) {
-        await c.query(`INSERT INTO knowledge_chunks (document_id, business_id, ordinal, content, metadata, embedding) VALUES ($1,$2,$3,$4,$5,$6)`, [
+        await c.query(`INSERT INTO knowledge_chunks (document_id, business_id, ordinal, content, metadata, embedding, embedding_model) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [
           docId,
           i.businessId,
           k,
           chunks[k].content,
           chunks[k].metadata,
           toVector(vectors[k]),
+          this.embeddings.id,
         ]);
       }
       await c.query(`INSERT INTO audit_logs (user_id, business_id, action, target_type, target_id, data) VALUES ($1,$2,'knowledge.ingest','knowledge_document',$3,$4)`, [
@@ -80,9 +91,9 @@ export class KnowledgeService {
       (await c.query(
         `SELECT k.id, k.content, d.title, 1 - (k.embedding <=> $1) AS score
          FROM knowledge_chunks k JOIN knowledge_documents d ON d.id = k.document_id
-         WHERE k.business_id = $2 AND d.status = 'published'
+         WHERE k.business_id = $2 AND d.status = 'published' AND k.embedding_model = $4
          ORDER BY k.embedding <=> $1 LIMIT $3`,
-        [toVector(vec), businessId, k],
+        [toVector(vec), businessId, k, this.embeddings.id],
       )).rows.map((r) => ({ ...r, score: Number(r.score) })), { businessIds: [businessId] });
   }
 }

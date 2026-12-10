@@ -34,7 +34,7 @@ curl https://domain-anda.com/api/health
 
 Sebelum BSP dipilih, biarkan `WHATSAPP_PROVIDER=mock`. Dashboard, Training Studio, dan knowledge base sudah bisa dipakai dan diuji lewat `POST /dev/simulate`.
 
-Isi juga `ANTHROPIC_API_KEY` (dari console.anthropic.com) dan, untuk pencarian knowledge base yang baik, `VOYAGE_API_KEY` (dari dashboard Voyage AI).
+Isi juga `ANTHROPIC_API_KEY` (dari console.anthropic.com) dan, untuk pencarian knowledge base yang baik, `OPENAI_API_KEY` (dari platform.openai.com). Voyage AI bisa dipakai sebagai gantinya dengan `EMBEDDING_PROVIDER=voyage`.
 
 Staging: salin folder ke `/opt/ordexhaust-staging`, pakai `.env` lain, nama project lain (`-p ordexhaust-staging`), dan port/domain lain. Sebaiknya di VPS terpisah.
 

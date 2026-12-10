@@ -32,6 +32,23 @@ export class SystemController {
     return { queues: { webhook, ai, outbound }, webhooks: wh, accounts, aiSentDuringTakeover7d: takeoverLeaks };
   }
 
+  /** Which embedding model is active and how many stored vectors still come from another one. */
+  @Get('admin/embeddings')
+  async embeddings(@CurrentUser() user: AuthUser) {
+    assertRole(user, null, 'admin');
+    return this.app.embeddingIndex.status();
+  }
+
+  /** Starts re-embedding in the background (can take minutes); poll GET admin/embeddings. */
+  @Post('admin/embeddings/reindex')
+  async reindex(@CurrentUser() user: AuthUser) {
+    assertRole(user, null, 'owner');
+    const st = await this.app.embeddingIndex.status();
+    if (st.running) return { started: false, reason: 'already running' };
+    this.app.embeddingIndex.reindex({ userId: user.id }).catch((e) => console.error('[reindex]', e.message));
+    return { started: true };
+  }
+
   @Get('admin/audit')
   async audit(@CurrentUser() user: AuthUser) {
     assertRole(user, null, 'admin');

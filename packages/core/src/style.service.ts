@@ -19,8 +19,8 @@ export class StyleService {
       for (let i = 0; i < examples.length; i++) {
         const e = examples[i];
         await c.query(
-          `INSERT INTO style_examples (business_id, category, customer_text, owner_reply, source, embedding) VALUES ($1,$2,$3,$4,'chat_export',$5)`,
-          [p.businessId, e.category, e.customerText, e.ownerReply, toVector(vecs[i])],
+          `INSERT INTO style_examples (business_id, category, customer_text, owner_reply, source, embedding, embedding_model) VALUES ($1,$2,$3,$4,'chat_export',$5,$6)`,
+          [p.businessId, e.category, e.customerText, e.ownerReply, toVector(vecs[i]), this.embeddings.id],
         );
       }
       const v = await c.query(`SELECT COALESCE(MAX(version),0)+1 AS v FROM style_profiles WHERE business_id = $1`, [p.businessId]);
@@ -69,8 +69,8 @@ export class StyleService {
     return withTx(this.pool, async (c) => {
       const prof = await c.query(`SELECT guide FROM style_profiles WHERE business_id = $1 AND status = 'approved' ORDER BY version DESC LIMIT 1`, [businessId]);
       const ex = await c.query(
-        `SELECT customer_text, owner_reply FROM style_examples WHERE business_id = $1 AND status = 'approved' ORDER BY embedding <=> $2 LIMIT $3`,
-        [businessId, toVector(vec), k],
+        `SELECT customer_text, owner_reply FROM style_examples WHERE business_id = $1 AND status = 'approved' AND embedding_model = $4 ORDER BY embedding <=> $2 LIMIT $3`,
+        [businessId, toVector(vec), k, this.embeddings.id],
       );
       return {
         description: prof.rowCount ? describeStyleGuide(prof.rows[0].guide) : null,

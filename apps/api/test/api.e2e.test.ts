@@ -134,4 +134,19 @@ describe('API end to end (real Postgres + Redis + BullMQ workers, mock WhatsApp)
     const st = (await auth(http().get('/admin/status')).expect(200)).body;
     expect(st.webhooks.bad_signatures_24h).toBe(1);
   });
+
+  it('uploads Word/PDF/Excel files as drafts and reports the embedding index', async () => {
+    const { readFileSync } = await import('fs');
+    const { join } = await import('path');
+    const b64 = (n: string) => readFileSync(join(__dirname, '../../../packages/ai/test/fixtures', n)).toString('base64');
+    const docx = (await auth(http().post(`/businesses/${businessId}/knowledge/file`)).send({ title: 'FAQ', kind: 'faq', filename: 'faq.docx', dataBase64: b64('faq.docx') }).expect(201)).body;
+    expect(docx.chunks).toBe(2);
+    const xlsx = (await auth(http().post(`/businesses/${businessId}/knowledge/file`)).send({ title: 'Katalog XLSX', kind: 'product', filename: 'katalog.xlsx', dataBase64: b64('katalog.xlsx') }).expect(201)).body;
+    expect(xlsx.chunks).toBe(3);
+    await auth(http().post(`/businesses/${businessId}/knowledge/file`)).send({ title: 'PDF', kind: 'policy', filename: 'kebijakan.pdf', dataBase64: b64('kebijakan.pdf') }).expect(201);
+    const bad = await auth(http().post(`/businesses/${businessId}/knowledge/file`)).send({ title: 'Lama', kind: 'product', filename: 'lama.xls', dataBase64: 'eHh4' }).expect(400);
+    expect(bad.body.message).toMatch(/\.xlsx/);
+    const idx = (await auth(http().get('/admin/embeddings')).expect(200)).body;
+    expect(idx).toMatchObject({ current: expect.stringMatching(/^local-hash:/), knowledge: { stale: 0 }, running: false });
+  });
 });

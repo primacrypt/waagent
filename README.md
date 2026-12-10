@@ -9,16 +9,15 @@ Platform AI customer service WhatsApp untuk beberapa bisnis dalam satu nomor, me
 | Skema DB + migrasi (Postgres 16, pgvector, Row-Level Security per bisnis) | Selesai |
 | State machine percakapan + outbound guard anti balasan ganda | Selesai, teruji |
 | Adapter WhatsApp: BSP generik (kompatibel Cloud API), Meta Cloud API langsung, preset 360dialog, mock | Selesai (mock teruji, belum diuji ke nomor asli karena BSP belum dipilih) |
-| AI: Anthropic Claude (structured output, prompt caching, fallback saat refusal); embedding Voyage AI | Selesai (request diuji dengan mock HTTP) |
+| AI: Anthropic Claude (structured output, prompt caching, fallback saat refusal); embedding OpenAI atau Voyage AI, bisa diganti + index ulang | Selesai (request diuji dengan mock HTTP) |
 | Webhook: pesan masuk, `smb_message_echoes`, status, history, kontak, `account_update` | Selesai |
 | Takeover (HP dan dashboard), Resume, Resume & Continue, Pause, Close | Selesai, teruji |
-| Knowledge base (CSV, FAQ, teks) dengan versi, publish, rollback, pencarian semantik | Selesai |
+| Knowledge base: upload PDF, Word (.docx), Excel (.xlsx), CSV, FAQ, teks; versi, publish, rollback, pencarian semantik | Selesai |
 | Gaya komunikasi dari export chat WhatsApp (.txt), dengan persetujuan manual | Selesai |
 | AI orchestrator + guardrail (harga tidak boleh dikarang, eskalasi, jendela 24 jam) | Selesai |
 | API NestJS: login + MFA (TOTP), RBAC per bisnis, audit log, Socket.IO | Selesai |
 | Docker Compose, Nginx, backup + uji restore, CI | Selesai (image belum di-build di VPS) |
 | Dashboard Next.js: inbox 3 kolom (mobile-first), kontrol takeover/resume, Training Studio | Selesai |
-| Worker Python untuk PDF/DOCX/XLSX | Belum (sementara: CSV, FAQ, teks) |
 | Ringkasan percakapan otomatis, analytics | Belum |
 
 ## Struktur
@@ -30,7 +29,7 @@ apps/worker     BullMQ: webhook, ai-reply (debounce), outbound (20 msg/s cap)
 packages/domain state machine + outbound guard (tanpa I/O)
 packages/db     migrasi SQL, pool, helper transaksi + RLS
 packages/whatsapp  provider (BSP generik, Cloud API, 360dialog, mock), parser webhook, verifikasi signature
-packages/ai     adapter Claude (Anthropic) + embedding Voyage AI, parser export chat, gaya, chunker, prompt, guardrail
+packages/ai     adapter Claude (Anthropic), embedding OpenAI/Voyage, ekstraksi PDF/DOCX/XLSX, parser export chat, gaya, chunker, prompt, guardrail
 packages/core   layanan: percakapan, outbound, knowledge, gaya, AI orchestrator, routing bisnis
 packages/runtime   env (zod), antrian, wiring service
 infra/          Dockerfile, docker-compose, nginx, backup
@@ -71,7 +70,7 @@ curl -X POST localhost:4000/dev/simulate -H "authorization: Bearer $TOKEN" -H 'c
   -d '{"kind":"echo","waId":"6281234567","text":"saya bantu langsung ya kak"}'   # = pemilik membalas dari HP
 ```
 
-Tanpa `ANTHROPIC_API_KEY`, AI memakai balasan stub. Tanpa `VOYAGE_API_KEY`, pencarian knowledge memakai embedding lokal. Keduanya hanya untuk uji.
+Tanpa `ANTHROPIC_API_KEY`, AI memakai balasan stub. Tanpa `OPENAI_API_KEY` (atau `VOYAGE_API_KEY`), pencarian knowledge memakai embedding lokal. Keduanya hanya untuk uji.
 
 ## AI
 
@@ -79,13 +78,14 @@ Tanpa `ANTHROPIC_API_KEY`, AI memakai balasan stub. Tanpa `VOYAGE_API_KEY`, penc
 - Keputusan AI (reply / handoff / ask_business / no_reply) dibatasi JSON schema (structured output).
 - Bagian prompt yang stabil per bisnis (profil, kebijakan, gaya, aturan) di-cache. Pengetahuan, contoh, dan riwayat chat dikirim terpisah sebagai data tidak tepercaya.
 - Fallback di server Anthropic aktif (`server-side-fallback`): jika model menolak, permintaan diulang otomatis ke model cadangan. Jika tetap ditolak, percakapan diserahkan ke admin. Matikan dengan `ANTHROPIC_FALLBACKS=off`.
-- Embedding: Voyage AI `voyage-4` (multibahasa, 1024 dimensi). Anthropic tidak menyediakan API embedding.
+- Embedding (Anthropic tidak menyediakan API embedding): `EMBEDDING_PROVIDER=openai` (default, `text-embedding-3-small`) atau `voyage` (`voyage-4`). Semua provider memakai 1024 dimensi, jadi bisa diganti kapan saja tanpa migrasi database.
+- Setiap vektor menyimpan nama modelnya. Setelah provider/model diganti, pencarian hanya memakai vektor model baru, jadi jalankan index ulang: tombol di Training > Indeks pencarian, atau `node api/dist/reindex.js` di container API. Index ulang hanya memproses baris yang belum memakai model aktif, dan aman diulang.
 
 ## Tes
 
 ```bash
 createdb ordexhaust_test   # owner: postgres/postgres di localhost, atau set TEST_DATABASE_OWNER_URL
-pnpm test            # 56 tes: unit, race takeover, isolasi RLS, e2e API + worker
+pnpm test            # 65 tes: unit, race takeover, isolasi RLS, e2e API + worker
 ```
 
 ## API ringkas
@@ -98,6 +98,8 @@ pnpm test            # 56 tes: unit, race takeover, isolasi RLS, e2e API + worke
 | POST | `/conversations/:id/takeover`, `/resume` (`mode: reply/resume_continue`), `/pause`, `/close`, `/reply`, `/business` | agent |
 | GET/POST | `/businesses` | admin untuk membuat |
 | POST | `/businesses/:id/knowledge` (title, kind, format csv/faq/text, content) | admin |
+| POST | `/businesses/:id/knowledge/file` (title, kind, filename, dataBase64; PDF/DOCX/XLSX/CSV/TXT, maks 15 MB) | admin |
+| GET / POST | `/admin/embeddings`, `/admin/embeddings/reindex` | admin / owner |
 | POST | `/businesses/:id/knowledge/:docId/publish` (juga untuk rollback) | owner |
 | GET | `/businesses/:id/knowledge/search?q=` | viewer |
 | POST | `/businesses/:id/style/import` (ownerNames, raw export .txt) | admin |

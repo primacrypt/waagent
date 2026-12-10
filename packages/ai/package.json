@@ -8,6 +8,9 @@
     "typecheck": "tsc -p . --noEmit"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.19.0"
+    "@anthropic-ai/sdk": "^1.19.0",
+    "exceljs": "^4.4.0",
+    "mammoth": "^1.13.1",
+    "unpdf": "^3.0.0"
   }
 }

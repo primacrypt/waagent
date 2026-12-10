@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { AnthropicProvider, VoyageEmbeddingProvider, DECISION_SCHEMA, EMBEDDING_DIMENSIONS, aiFromEnv, buildPrompt } from '../src';
+import { AnthropicProvider, VoyageEmbeddingProvider, OpenAiEmbeddingProvider, DECISION_SCHEMA, EMBEDDING_DIMENSIONS, aiFromEnv, buildPrompt, embeddingsFromEnv } from '../src';
 
 function recorder(response: unknown) {
   const calls: Array<{ url: string; headers: Headers; body: any }> = [];
@@ -78,5 +78,24 @@ describe('aiFromEnv', () => {
     const ai = aiFromEnv({ ANTHROPIC_API_KEY: 'x', VOYAGE_API_KEY: 'y', ANTHROPIC_MODEL: 'claude-sonnet-5-5' });
     expect(ai.llm.model).toBe('claude-sonnet-5-5');
     expect(ai.embeddings).toBeInstanceOf(VoyageEmbeddingProvider);
+  });
+});
+
+describe('embedding provider selection', () => {
+  it('OpenAI asks for 1024 dimensions so providers can be swapped', async () => {
+    const v = new Array(1024).fill(0.1);
+    const r = recorder({ data: [{ index: 0, embedding: v }] });
+    const p = new OpenAiEmbeddingProvider({ apiKey: 'k', fetch: r.f });
+    await p.embed(['halo']);
+    expect(r.calls[0].url).toBe('https://api.openai.com/v1/embeddings');
+    expect(r.calls[0].body).toEqual({ model: 'text-embedding-3-small', input: ['halo'], dimensions: 1024 });
+    expect(p.id).toBe('openai:text-embedding-3-small:1024');
+  });
+
+  it('defaults to OpenAI when its key is set, EMBEDDING_PROVIDER overrides, missing key fails loudly', () => {
+    expect(embeddingsFromEnv({ OPENAI_API_KEY: 'a', VOYAGE_API_KEY: 'b' }).id).toMatch(/^openai:/);
+    expect(embeddingsFromEnv({ OPENAI_API_KEY: 'a', VOYAGE_API_KEY: 'b', EMBEDDING_PROVIDER: 'voyage' }).id).toBe('voyage:voyage-4:1024');
+    expect(embeddingsFromEnv({}).id).toMatch(/^local-hash:/);
+    expect(() => embeddingsFromEnv({ EMBEDDING_PROVIDER: 'openai' })).toThrow(/OPENAI_API_KEY/);
   });
 });

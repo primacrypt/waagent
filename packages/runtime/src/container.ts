@@ -1,7 +1,7 @@
 import { createPool, Pool } from '@ordexhaust/db';
 import { aiFromEnv } from '@ordexhaust/ai';
 import { providerFromEnv, WhatsAppProvider } from '@ordexhaust/whatsapp';
-import { AiReplyService, ConversationService, DashboardQueries, KnowledgeService, OutboundService, StyleService } from '@ordexhaust/core';
+import { AiReplyService, ConversationService, DashboardQueries, EmbeddingIndexService, KnowledgeService, OutboundService, StyleService } from '@ordexhaust/core';
 import type IORedis from 'ioredis';
 import { Env } from './env';
 import { Queues, queueHooks, redisConnection } from './queues';
@@ -17,6 +17,7 @@ export interface Container {
   outbound: OutboundService;
   knowledge: KnowledgeService;
   style: StyleService;
+  embeddingIndex: EmbeddingIndexService;
   ai: AiReplyService;
   queries: DashboardQueries;
   close(): Promise<void>;
@@ -42,6 +43,7 @@ export function buildContainer(env: Env): Container {
     outbound: new OutboundService(pool, provider, conversations, hooks),
     knowledge,
     style,
+    embeddingIndex: new EmbeddingIndexService(pool, embeddings),
     ai: new AiReplyService(pool, llm, conversations, knowledge, style),
     queries: new DashboardQueries(pool),
     async close() {

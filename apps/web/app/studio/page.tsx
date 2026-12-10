@@ -39,6 +39,24 @@ const CATEGORY: Record<string, string> = {
 };
 
 const readFile = (f: File) => f.text();
+const BINARY = /\.(pdf|docx|xlsx)$/i;
+const toBase64 = async (f: File) => {
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
+
+interface IndexStatus {
+  current: string;
+  knowledge: { total: number; stale: number };
+  styleExamples: { total: number; stale: number };
+  running: boolean;
+}
+const EMBEDDING_LABEL = (id: string) => {
+  const [p, m] = id.split(':');
+  return p === 'openai' ? `OpenAI ${m}` : p === 'voyage' ? `Voyage AI ${m}` : 'Lokal (hanya untuk uji)';
+};
 
 export default function StudioPage() {
   const router = useRouter();
@@ -54,6 +72,8 @@ export default function StudioPage() {
   // forms
   const [nb, setNb] = useState({ name: '', slug: '', keywords: '', prompt: '' });
   const [kd, setKd] = useState({ title: '', kind: 'product', format: 'csv', content: '' });
+  const [kf, setKf] = useState<{ name: string; size: number; b64: string } | null>(null);
+  const [idx, setIdx] = useState<IndexStatus | null>(null);
   const [st, setSt] = useState({ owners: '', raw: '' });
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<Array<{ id: string; title: string; content: string; score: number }> | null>(null);
@@ -87,6 +107,44 @@ export default function StudioPage() {
   useEffect(() => {
     loadBiz(bid).catch((e) => setErr(errorText(e)));
   }, [bid, loadBiz]);
+
+  const loadIndex = useCallback(async () => {
+    try {
+      setIdx(await api<IndexStatus>('/admin/embeddings'));
+    } catch {
+      setIdx(null); // not an admin: the panel stays hidden
+    }
+  }, []);
+  useEffect(() => {
+    if (ready) loadIndex();
+  }, [ready, loadIndex]);
+  useEffect(() => {
+    if (!idx?.running) return;
+    const t = setInterval(loadIndex, 3000);
+    return () => clearInterval(t);
+  }, [idx?.running, loadIndex]);
+
+  async function pickKnowledgeFile(f: File) {
+    const title = kd.title || f.name.replace(/\.[^.]+$/, '');
+    if (BINARY.test(f.name)) {
+      if (f.size > 15 * 1024 * 1024) return setErr('File terlalu besar (maksimal 15 MB).');
+      setKf({ name: f.name, size: f.size, b64: await toBase64(f) });
+      setKd({ ...kd, title, content: '' });
+    } else {
+      setKf(null);
+      setKd({ ...kd, title, content: await readFile(f), format: /\.csv$/i.test(f.name) ? 'csv' : kd.format });
+    }
+  }
+
+  async function uploadKnowledge() {
+    if (kf) {
+      const r = await api<{ chunks: number }>(`/businesses/${bid}/knowledge/file`, { body: { title: kd.title, kind: kd.kind, filename: kf.name, dataBase64: kf.b64 } });
+      setKf(null);
+      setKd({ ...kd, title: '', content: '' });
+      return r;
+    }
+    return api(`/businesses/${bid}/knowledge`, { body: kd });
+  }
 
   async function run(fn: () => Promise<unknown>, ok: string) {
     setErr(null);
@@ -123,7 +181,7 @@ export default function StudioPage() {
 
         <section className="panel">
           <h2>Knowledge {biz ? `· ${biz.name}` : ''}</h2>
-          <p className="hint">Katalog CSV (satu baris satu produk), FAQ (format &quot;Q: … / A: …&quot;), atau teks kebijakan.</p>
+          <p className="hint">Upload PDF, Word (.docx), Excel (.xlsx), CSV, atau TXT. Excel/CSV dibaca satu baris satu produk. FAQ memakai format &quot;Q: … / A: …&quot;. PDF hasil scan (gambar) tidak bisa dibaca.</p>
           <div className="grid2">
             <label className="field">
               Judul
@@ -139,7 +197,7 @@ export default function StudioPage() {
                   <option value="general">Umum</option>
                 </select>
               </label>
-              <label className="field">
+              <label className="field" style={kf ? { visibility: 'hidden' } : undefined}>
                 Format
                 <select value={kd.format} onChange={(e) => setKd({ ...kd, format: e.target.value })}>
                   <option value="csv">CSV</option>
@@ -150,12 +208,23 @@ export default function StudioPage() {
             </div>
           </div>
           <label className="field">
-            File (.csv / .txt) atau tempel isinya
-            <input type="file" accept=".csv,.txt,.md" onChange={async (e) => e.target.files?.[0] && setKd({ ...kd, content: await readFile(e.target.files[0]), title: kd.title || e.target.files[0].name })} />
-            <textarea rows={4} value={kd.content} onChange={(e) => setKd({ ...kd, content: e.target.value })} />
+            File (PDF, DOCX, XLSX, CSV, TXT) atau tempel teks
+            <input type="file" accept=".pdf,.docx,.xlsx,.csv,.txt,.md" onChange={(e) => e.target.files?.[0] && pickKnowledgeFile(e.target.files[0])} />
+            {kf ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', border: '1px solid var(--line)', borderRadius: 10 }}>
+                <span style={{ flex: 1 }}>
+                  📄 <b>{kf.name}</b> · {(kf.size / 1024).toFixed(0)} KB · siap diupload
+                </span>
+                <button className="btn" style={{ width: 'auto' }} onClick={(e) => { e.preventDefault(); setKf(null); }}>
+                  Batal
+                </button>
+              </div>
+            ) : (
+              <textarea rows={4} value={kd.content} onChange={(e) => setKd({ ...kd, content: e.target.value })} />
+            )}
           </label>
           <div>
-            <button className="btn primary" disabled={!bid || !kd.title || !kd.content} onClick={() => run(() => api(`/businesses/${bid}/knowledge`, { body: kd }), 'Dokumen tersimpan sebagai draft. Publish agar dipakai AI.')}>
+            <button className="btn primary" disabled={!bid || !kd.title || (!kd.content && !kf)} onClick={() => run(uploadKnowledge, 'Dokumen tersimpan sebagai draft. Publish agar dipakai AI.')}>
               Upload sebagai draft
             </button>
           </div>
@@ -216,6 +285,27 @@ export default function StudioPage() {
             </div>
           )}
         </section>
+
+        {idx && (
+          <section className="panel">
+            <h2>Indeks pencarian</h2>
+            <p className="hint">
+              Model embedding aktif: <b>{EMBEDDING_LABEL(idx.current)}</b>. Jika model diganti di pengaturan server, dokumen lama perlu di-index ulang agar bisa ditemukan AI.
+            </p>
+            <p>
+              Knowledge: {idx.knowledge.total - idx.knowledge.stale}/{idx.knowledge.total} siap · Contoh gaya: {idx.styleExamples.total - idx.styleExamples.stale}/{idx.styleExamples.total} siap
+            </p>
+            <div>
+              <button
+                className="btn primary"
+                disabled={idx.running || idx.knowledge.stale + idx.styleExamples.stale === 0}
+                onClick={() => run(async () => { await api('/admin/embeddings/reindex', { method: 'POST' }); await loadIndex(); }, 'Index ulang dimulai. Halaman ini akan diperbarui otomatis.')}
+              >
+                {idx.running ? 'Sedang index ulang…' : idx.knowledge.stale + idx.styleExamples.stale === 0 ? 'Semua sudah ter-index' : 'Index ulang sekarang'}
+              </button>
+            </div>
+          </section>
+        )}
 
         <section className="panel">
           <h2>Gaya komunikasi</h2>

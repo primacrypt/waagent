@@ -31,6 +31,8 @@ export interface LlmProvider {
 export type EmbeddingKind = 'document' | 'query';
 
 export interface EmbeddingProvider {
+  /** provider:model:dimensions. Stored with every vector; vectors of different ids are not comparable. */
+  readonly id: string;
   readonly dimensions: number;
   embed(texts: string[], kind?: EmbeddingKind): Promise<number[][]>;
 }
@@ -95,12 +97,45 @@ export class AnthropicProvider implements LlmProvider {
 }
 
 /**
- * Voyage AI embeddings (Anthropic has no embeddings API; Voyage is the provider Anthropic's
- * docs point to). voyage-4 is multilingual (works for Indonesian), 1024 dimensions by default.
+ * OpenAI embeddings. text-embedding-3-small is asked for 1024 dimensions (the `dimensions`
+ * parameter) so every provider fits the same vector(1024) column and can be swapped later.
  */
+export class OpenAiEmbeddingProvider implements EmbeddingProvider {
+  readonly dimensions = EMBEDDING_DIMENSIONS;
+  constructor(private readonly cfg: { apiKey: string; model?: string; baseUrl?: string; timeoutMs?: number; fetch?: typeof fetch }) {}
+  get id() {
+    return `openai:${this.cfg.model ?? 'text-embedding-3-small'}:${this.dimensions}`;
+  }
+  async embed(texts: string[]): Promise<number[][]> {
+    if (texts.length === 0) return [];
+    const res = await (this.cfg.fetch ?? fetch)(`${this.cfg.baseUrl ?? 'https://api.openai.com/v1'}/embeddings`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${this.cfg.apiKey}` },
+      body: JSON.stringify({ model: this.cfg.model ?? 'text-embedding-3-small', input: texts, dimensions: this.dimensions }),
+      signal: AbortSignal.timeout(this.cfg.timeoutMs ?? 60_000),
+    });
+    return readEmbeddingResponse(res, texts.length, this.dimensions);
+  }
+}
+
+async function readEmbeddingResponse(res: Response, n: number, dims: number): Promise<number[][]> {
+  const body = await res.text();
+  if (!res.ok) throw new Error(`Embedding provider ${res.status}: ${body.slice(0, 300)}`);
+  const j = JSON.parse(body) as { data: Array<{ embedding: number[]; index: number }> };
+  const out = [...j.data].sort((a, b) => a.index - b.index).map((d) => d.embedding);
+  if (out.length !== n || out.some((v) => v.length !== dims)) {
+    throw new Error(`Embedding provider returned unexpected shape (${out.length} vectors, expected ${n}x${dims})`);
+  }
+  return out;
+}
+
+/** Voyage AI embeddings. voyage-4 is multilingual (works for Indonesian), 1024 dimensions by default. */
 export class VoyageEmbeddingProvider implements EmbeddingProvider {
   readonly dimensions = EMBEDDING_DIMENSIONS;
   constructor(private readonly cfg: { apiKey: string; model?: string; baseUrl?: string; timeoutMs?: number; fetch?: typeof fetch }) {}
+  get id() {
+    return `voyage:${this.cfg.model ?? 'voyage-4'}:${this.dimensions}`;
+  }
   async embed(texts: string[], kind: EmbeddingKind = 'document'): Promise<number[][]> {
     if (texts.length === 0) return [];
     const res = await (this.cfg.fetch ?? fetch)(`${this.cfg.baseUrl ?? 'https://api.voyageai.com/v1'}/embeddings`, {
@@ -109,14 +144,7 @@ export class VoyageEmbeddingProvider implements EmbeddingProvider {
       body: JSON.stringify({ model: this.cfg.model ?? 'voyage-4', input: texts, input_type: kind, output_dimension: this.dimensions }),
       signal: AbortSignal.timeout(this.cfg.timeoutMs ?? 60_000),
     });
-    const body = await res.text();
-    if (!res.ok) throw new Error(`Embedding provider ${res.status}: ${body.slice(0, 300)}`);
-    const j = JSON.parse(body) as { data: Array<{ embedding: number[]; index: number }> };
-    const out = [...j.data].sort((a, b) => a.index - b.index).map((d) => d.embedding);
-    if (out.length !== texts.length || out.some((v) => v.length !== this.dimensions)) {
-      throw new Error(`Embedding provider returned unexpected shape (${out.length} vectors, expected ${texts.length}x${this.dimensions})`);
-    }
-    return out;
+    return readEmbeddingResponse(res, texts.length, this.dimensions);
   }
 }
 
@@ -125,6 +153,7 @@ export class VoyageEmbeddingProvider implements EmbeddingProvider {
  * when no API key is configured. Quality is far below a real embedding model.
  */
 export class HashEmbeddingProvider implements EmbeddingProvider {
+  readonly id: string = `local-hash:v1:${EMBEDDING_DIMENSIONS}`;
   readonly dimensions = EMBEDDING_DIMENSIONS;
   async embed(texts: string[]): Promise<number[][]> {
     return texts.map((t) => {
@@ -154,7 +183,7 @@ export class StubLlmProvider implements LlmProvider {
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-export function aiFromEnv(env = process.env): { llm: LlmProvider; embeddings: EmbeddingProvider } {
+export function aiFromEnv(env: Record<string, string | undefined> = process.env): { llm: LlmProvider; embeddings: EmbeddingProvider } {
   const llm: LlmProvider = env.ANTHROPIC_API_KEY
     ? new AnthropicProvider({
         apiKey: env.ANTHROPIC_API_KEY,
@@ -163,8 +192,27 @@ export function aiFromEnv(env = process.env): { llm: LlmProvider; embeddings: Em
         fallbacks: env.ANTHROPIC_FALLBACKS !== 'off',
       })
     : new StubLlmProvider();
-  const embeddings: EmbeddingProvider = env.VOYAGE_API_KEY
-    ? new VoyageEmbeddingProvider({ apiKey: env.VOYAGE_API_KEY, model: env.VOYAGE_MODEL || 'voyage-4' })
-    : new HashEmbeddingProvider();
+  const embeddings = embeddingsFromEnv(env);
   return { llm, embeddings };
+}
+
+/**
+ * EMBEDDING_PROVIDER = openai | voyage | local. When unset: OpenAI if OPENAI_API_KEY is set,
+ * else Voyage if VOYAGE_API_KEY is set, else the local hash (testing only).
+ * Changing provider or model requires re-indexing (dashboard Training > Indeks pencarian).
+ */
+export function embeddingsFromEnv(env: Record<string, string | undefined> = process.env): EmbeddingProvider {
+  const choice = env.EMBEDDING_PROVIDER || (env.OPENAI_API_KEY ? 'openai' : env.VOYAGE_API_KEY ? 'voyage' : 'local');
+  switch (choice) {
+    case 'openai':
+      if (!env.OPENAI_API_KEY) throw new Error('EMBEDDING_PROVIDER=openai needs OPENAI_API_KEY');
+      return new OpenAiEmbeddingProvider({ apiKey: env.OPENAI_API_KEY, model: env.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small' });
+    case 'voyage':
+      if (!env.VOYAGE_API_KEY) throw new Error('EMBEDDING_PROVIDER=voyage needs VOYAGE_API_KEY');
+      return new VoyageEmbeddingProvider({ apiKey: env.VOYAGE_API_KEY, model: env.VOYAGE_MODEL || 'voyage-4' });
+    case 'local':
+      return new HashEmbeddingProvider();
+    default:
+      throw new Error(`unknown EMBEDDING_PROVIDER ${choice} (use openai, voyage or local)`);
+  }
 }

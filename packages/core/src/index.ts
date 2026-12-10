@@ -7,3 +7,4 @@ export * from './knowledge.service';
 export * from './style.service';
 export * from './ai-reply.service';
 export * from './queries';
+export * from './embedding-index.service';
