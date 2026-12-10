@@ -1,0 +1,139 @@
+import {
+  DeliveryRejectedError,
+  DeliveryUnknownError,
+  SendResult,
+  SendTemplateInput,
+  SendTextInput,
+  WhatsAppProvider,
+} from './types';
+
+interface HttpProviderOptions {
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}
+
+/** Shared sender for Cloud API–shaped endpoints (Meta direct and 360dialog v2 use the same body). */
+abstract class CloudShapedProvider implements WhatsAppProvider {
+  abstract readonly name: 'cloud_api' | '360dialog';
+  protected abstract url(): string;
+  protected abstract headers(): Record<string, string>;
+  constructor(protected readonly opts: HttpProviderOptions = {}) {}
+
+  protected async post(body: unknown): Promise<SendResult> {
+    const f = this.opts.fetchImpl ?? fetch;
+    let res: Response;
+    try {
+      res = await f(this.url(), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...this.headers() },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(this.opts.timeoutMs ?? 15000),
+      });
+    } catch (e) {
+      // The request may or may not have reached WhatsApp. Never blind-retry (would risk duplicates).
+      throw new DeliveryUnknownError(`send outcome unknown: ${(e as Error).message}`);
+    }
+    const text = await res.text();
+    if (!res.ok) {
+      const retryable = res.status === 429 || res.status >= 500;
+      throw new DeliveryRejectedError(`provider ${res.status}: ${text.slice(0, 500)}`, res.status, retryable);
+    }
+    const json = JSON.parse(text);
+    const id = json?.messages?.[0]?.id;
+    if (!id) throw new DeliveryUnknownError(`no message id in response: ${text.slice(0, 200)}`);
+    return { providerMessageId: id };
+  }
+
+  sendText(i: SendTextInput) {
+    return this.post({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: i.to,
+      type: 'text',
+      text: { body: i.text, preview_url: false },
+      ...(i.replyToProviderId ? { context: { message_id: i.replyToProviderId } } : {}),
+    });
+  }
+
+  sendTemplate(i: SendTemplateInput) {
+    return this.post({
+      messaging_product: 'whatsapp',
+      to: i.to,
+      type: 'template',
+      template: { name: i.name, language: { code: i.language }, components: i.components ?? [] },
+    });
+  }
+}
+
+export class CloudApiProvider extends CloudShapedProvider {
+  readonly name = 'cloud_api' as const;
+  constructor(
+    private readonly cfg: { phoneNumberId: string; accessToken: string; graphVersion?: string },
+    opts?: HttpProviderOptions,
+  ) {
+    super(opts);
+  }
+  protected url() {
+    return `https://graph.facebook.com/${this.cfg.graphVersion ?? 'v23.0'}/${this.cfg.phoneNumberId}/messages`;
+  }
+  protected headers() {
+    return { authorization: `Bearer ${this.cfg.accessToken}` };
+  }
+}
+
+/** 360dialog (BSP) — Cloud API hosted: same payload, API key header, one key per number. */
+export class Dialog360Provider extends CloudShapedProvider {
+  readonly name = '360dialog' as const;
+  constructor(private readonly cfg: { apiKey: string; baseUrl?: string }, opts?: HttpProviderOptions) {
+    super(opts);
+  }
+  protected url() {
+    return `${this.cfg.baseUrl ?? 'https://waba-v2.360dialog.io'}/messages`;
+  }
+  protected headers() {
+    return { 'D360-API-KEY': this.cfg.apiKey };
+  }
+}
+
+/** In-memory provider for development and tests. */
+export class MockProvider implements WhatsAppProvider {
+  readonly name = 'mock' as const;
+  readonly sent: Array<{ kind: 'text' | 'template'; to: string; text?: string; template?: string; id: string }> = [];
+  private n = 0;
+  /** set to make the next send fail in a given way */
+  failNext: null | 'unknown' | 'rejected' = null;
+  /** artificial latency, to test races */
+  delayMs = 0;
+
+  private async go(rec: Omit<(typeof this.sent)[number], 'id'>): Promise<SendResult> {
+    if (this.delayMs) await new Promise((r) => setTimeout(r, this.delayMs));
+    const f = this.failNext;
+    this.failNext = null;
+    if (f === 'rejected') throw new DeliveryRejectedError('mock rejected', 500, true);
+    const id = `wamid.MOCK${++this.n}`;
+    this.sent.push({ ...rec, id });
+    if (f === 'unknown') throw new DeliveryUnknownError('mock timeout after send');
+    return { providerMessageId: id };
+  }
+  sendText(i: SendTextInput) {
+    return this.go({ kind: 'text', to: i.to, text: i.text });
+  }
+  sendTemplate(i: SendTemplateInput) {
+    return this.go({ kind: 'template', to: i.to, template: i.name });
+  }
+}
+
+export function providerFromEnv(env = process.env): WhatsAppProvider {
+  switch (env.WHATSAPP_PROVIDER ?? 'mock') {
+    case '360dialog':
+      if (!env.D360_API_KEY) throw new Error('D360_API_KEY is not set');
+      return new Dialog360Provider({ apiKey: env.D360_API_KEY, baseUrl: env.D360_BASE_URL });
+    case 'cloud_api':
+      if (!env.WA_PHONE_NUMBER_ID || !env.WA_ACCESS_TOKEN) throw new Error('WA_PHONE_NUMBER_ID / WA_ACCESS_TOKEN not set');
+      return new CloudApiProvider({ phoneNumberId: env.WA_PHONE_NUMBER_ID, accessToken: env.WA_ACCESS_TOKEN, graphVersion: env.WA_GRAPH_VERSION });
+    case 'mock':
+      return new MockProvider();
+    default:
+      throw new Error(`unknown WHATSAPP_PROVIDER ${env.WHATSAPP_PROVIDER}`);
+  }
+}

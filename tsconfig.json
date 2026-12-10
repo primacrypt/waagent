@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@nusa/domain": ["packages/domain/src"],
+      "@nusa/db": ["packages/db/src"],
+      "@nusa/whatsapp": ["packages/whatsapp/src"],
+      "@nusa/ai": ["packages/ai/src"],
+      "@nusa/core": ["packages/core/src"]
+    }
+  },
+  "include": ["packages/*/src", "packages/*/test", "apps/*/src", "apps/*/test"]
+}

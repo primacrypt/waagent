@@ -1,0 +1,19 @@
+{
+  "name": "nusa-ai",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "db:migrate": "pnpm --filter @nusa/db migrate",
+    "dev:api": "pnpm --filter @nusa/api dev",
+    "dev:worker": "pnpm --filter @nusa/worker dev"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}
