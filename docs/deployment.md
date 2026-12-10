@@ -1,5 +1,7 @@
 # Deploy ke VPS (Ubuntu, Docker Compose)
 
+> Untuk install pertama kali, ikuti [install-vps.md](install-vps.md). Halaman ini berisi ringkasan dan langkah menghubungkan WhatsApp lewat BSP.
+
 Target: 4 vCPU / 8 GB. Total limit container sekitar 4,5 CPU dan 5 GB RAM, menyisakan ruang untuk OS.
 
 ## 1. Siapkan server

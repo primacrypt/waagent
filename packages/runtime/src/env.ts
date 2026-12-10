@@ -19,7 +19,9 @@ const schema = z.object({
 export type Env = z.infer<typeof schema>;
 
 export function loadEnv(src = process.env): Env {
-  const r = schema.safeParse(src);
+  // Docker env_file passes `KEY=` as an empty string; treat it as "not set" so defaults apply.
+  const cleaned = Object.fromEntries(Object.entries(src).filter(([, v]) => v !== undefined && v !== ''));
+  const r = schema.safeParse(cleaned);
   if (!r.success) {
     throw new Error('Invalid environment:\n' + r.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n'));
   }

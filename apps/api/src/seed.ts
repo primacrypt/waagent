@@ -17,7 +17,7 @@ async function main() {
   await pool.query(`INSERT INTO user_business_roles (user_id, business_id, role) VALUES ($1, NULL, 'owner') ON CONFLICT DO NOTHING`, [u.rows[0].id]);
   await pool.query(
     `INSERT INTO whatsapp_accounts (provider, phone_number_id, display_phone, status) VALUES ($1,$2,$3,'pending') ON CONFLICT (phone_number_id) DO NOTHING`,
-    [process.env.WHATSAPP_PROVIDER ?? 'mock', process.env.WA_PHONE_NUMBER_ID ?? 'MOCK-PNID', process.env.WA_DISPLAY_PHONE ?? null],
+    [process.env.WHATSAPP_PROVIDER || 'mock', process.env.WA_PHONE_NUMBER_ID || 'MOCK-PNID', process.env.WA_DISPLAY_PHONE || null],
   );
   await pool.query(
     `INSERT INTO businesses (slug, name, routing_keywords, system_prompt) VALUES ('contoh', 'Bisnis Contoh', '{contoh}', 'Toko contoh. Ganti profil ini dari dashboard.') ON CONFLICT (slug) DO NOTHING`,

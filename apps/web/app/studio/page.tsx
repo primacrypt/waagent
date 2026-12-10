@@ -197,7 +197,7 @@ export default function StudioPage() {
             </tbody>
           </table>
           <div style={{ display: 'flex', gap: 8 }}>
-            <input className="search" placeholder="Uji pencarian, mis. harga gamis hitam" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="search" placeholder="Uji pencarian, mis. harga knalpot NMAX" value={q} onChange={(e) => setQ(e.target.value)} />
             <button className="btn" disabled={!q} onClick={async () => setHits(await api(`/businesses/${bid}/knowledge/search?q=${encodeURIComponent(q)}`))}>
               Cari
             </button>
@@ -287,12 +287,12 @@ export default function StudioPage() {
             </label>
             <label className="field">
               Kata kunci pengenal (pisahkan koma)
-              <input value={nb.keywords} onChange={(e) => setNb({ ...nb, keywords: e.target.value })} placeholder="gamis, khimar, hijab" />
+              <input value={nb.keywords} onChange={(e) => setNb({ ...nb, keywords: e.target.value })} placeholder="knalpot, header, silencer" />
             </label>
           </div>
           <label className="field">
             Profil dan instruksi bisnis untuk AI
-            <textarea rows={3} value={nb.prompt} onChange={(e) => setNb({ ...nb, prompt: e.target.value })} placeholder="Toko gamis di Bandung, buka 08.00-17.00, pengiriman lewat JNE dan J&T." />
+            <textarea rows={3} value={nb.prompt} onChange={(e) => setNb({ ...nb, prompt: e.target.value })} placeholder="Toko knalpot di Bandung, buka 08.00-17.00, pengiriman lewat JNE dan J&T." />
           </label>
           <div>
             <button

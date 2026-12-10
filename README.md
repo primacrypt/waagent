@@ -107,4 +107,4 @@ pnpm test            # 56 tes: unit, race takeover, isolasi RLS, e2e API + worke
 
 Event real-time (Socket.IO, `auth: { token }`): `conversation.state`, `message.new`, `message.status`, `account.alert`.
 
-Deploy ke VPS: lihat [docs/deployment.md](docs/deployment.md).
+Install di VPS langkah demi langkah: [docs/install-vps.md](docs/install-vps.md). Detail BSP dan operasional: [docs/deployment.md](docs/deployment.md).
