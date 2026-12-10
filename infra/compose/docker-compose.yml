@@ -1,0 +1,85 @@
+name: nusa
+
+x-app: &app
+  image: nusa-app:${NUSA_VERSION:-local}
+  build: { context: ../.., dockerfile: infra/docker/Dockerfile }
+  env_file: ../../.env
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+
+x-after-migrate: &after-migrate
+  nusa-migrate: { condition: service_completed_successfully }
+  nusa-redis: { condition: service_healthy }
+
+services:
+  nusa-postgres:
+    image: pgvector/pgvector:pg16
+    container_name: nusa-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nusa
+      POSTGRES_USER: nusa_owner
+      POSTGRES_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?set POSTGRES_OWNER_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U nusa_owner -d nusa"], interval: 10s, retries: 10 }
+    deploy: { resources: { limits: { cpus: "1.5", memory: 2g } } }
+    networks: { default: { aliases: [postgres] } }
+
+  nusa-redis:
+    image: redis:7-alpine
+    container_name: nusa-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: [redisdata:/data]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 10s, retries: 10 }
+    deploy: { resources: { limits: { cpus: "0.5", memory: 512m } } }
+    networks: { default: { aliases: [redis] } }
+
+  nusa-migrate:
+    <<: *app
+    container_name: nusa-migrate
+    restart: "no"
+    command: ["node", "db/dist/migrate-cli.js"]
+    depends_on:
+      nusa-postgres: { condition: service_healthy }
+
+  nusa-api:
+    <<: *app
+    container_name: nusa-api
+    depends_on: *after-migrate
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      retries: 5
+    deploy: { resources: { limits: { cpus: "1", memory: 768m } } }
+
+  nusa-message-worker:
+    <<: *app
+    container_name: nusa-message-worker
+    command: ["node", "worker/dist/main.js"]
+    environment: { QUEUES: "webhook,outbound" }
+    depends_on: *after-migrate
+    deploy: { resources: { limits: { cpus: "0.5", memory: 512m } } }
+
+  nusa-ai-worker:
+    <<: *app
+    container_name: nusa-ai-worker
+    command: ["node", "worker/dist/main.js"]
+    environment: { QUEUES: "ai" }
+    depends_on: *after-migrate
+    deploy: { resources: { limits: { cpus: "0.75", memory: 768m } } }
+
+  nusa-nginx:
+    image: nginx:1.27-alpine
+    container_name: nusa-nginx
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ../nginx/nusa.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${TLS_CERT_DIR:-/etc/letsencrypt}:/etc/letsencrypt:ro
+    depends_on: [nusa-api]
+    deploy: { resources: { limits: { cpus: "0.25", memory: 128m } } }
+
+volumes:
+  pgdata:
+  redisdata:
