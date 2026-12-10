@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
-import { Pool, PoolClient, withTx } from '@nusa/db';
-import { ActorType, ConversationState, TransitionTrigger, checkOutbound, transition } from '@nusa/domain';
-import type { NormalizedMessage, WebhookEvent } from '@nusa/whatsapp';
+import { Pool, PoolClient, withTx } from '@ordexhaust/db';
+import { ActorType, ConversationState, TransitionTrigger, checkOutbound, transition } from '@ordexhaust/domain';
+import type { NormalizedMessage, WebhookEvent } from '@ordexhaust/whatsapp';
 import { ConflictError, NotFoundError } from './errors';
 import { CoreHooks, Effects, AiMode } from './hooks';
 

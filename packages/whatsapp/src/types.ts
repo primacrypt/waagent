@@ -32,7 +32,7 @@ export class DeliveryRejectedError extends Error {
 }
 
 export interface WhatsAppProvider {
-  readonly name: 'cloud_api' | '360dialog' | 'mock';
+  readonly name: 'cloud_api' | 'bsp' | '360dialog' | 'mock';
   sendText(input: SendTextInput): Promise<SendResult>;
   sendTemplate(input: SendTemplateInput): Promise<SendResult>;
   markRead?(providerMessageId: string): Promise<void>;

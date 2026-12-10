@@ -12,9 +12,9 @@ interface HttpProviderOptions {
   fetchImpl?: typeof fetch;
 }
 
-/** Shared sender for Cloud API–shaped endpoints (Meta direct and 360dialog v2 use the same body). */
+/** Shared sender for Cloud API–shaped endpoints (Meta direct and most BSPs use the same body). */
 abstract class CloudShapedProvider implements WhatsAppProvider {
-  abstract readonly name: 'cloud_api' | '360dialog';
+  abstract readonly name: 'cloud_api' | 'bsp' | '360dialog';
   protected abstract url(): string;
   protected abstract headers(): Record<string, string>;
   constructor(protected readonly opts: HttpProviderOptions = {}) {}
@@ -81,7 +81,29 @@ export class CloudApiProvider extends CloudShapedProvider {
   }
 }
 
-/** 360dialog (BSP) — Cloud API hosted: same payload, API key header, one key per number. */
+/**
+ * Generic BSP adapter for any provider that exposes a Cloud API–compatible send endpoint
+ * (same JSON body as Meta, response `messages[0].id`). Only the URL and the auth header differ
+ * per BSP, so they are configuration, not code. `{phoneNumberId}` in the URL is substituted.
+ * A BSP with a different payload shape needs its own small adapter class like this one.
+ */
+export class GenericBspProvider extends CloudShapedProvider {
+  readonly name = 'bsp' as const;
+  constructor(
+    private readonly cfg: { messagesUrl: string; authHeader: string; authValue: string; phoneNumberId?: string },
+    opts?: HttpProviderOptions,
+  ) {
+    super(opts);
+  }
+  protected url() {
+    return this.cfg.messagesUrl.replace('{phoneNumberId}', encodeURIComponent(this.cfg.phoneNumberId ?? ''));
+  }
+  protected headers() {
+    return { [this.cfg.authHeader]: this.cfg.authValue };
+  }
+}
+
+/** Preset for 360dialog (one example of a BSP): Cloud API payload, D360-API-KEY header. */
 export class Dialog360Provider extends CloudShapedProvider {
   readonly name = '360dialog' as const;
   constructor(private readonly cfg: { apiKey: string; baseUrl?: string }, opts?: HttpProviderOptions) {
@@ -128,6 +150,14 @@ export function providerFromEnv(env = process.env): WhatsAppProvider {
     case '360dialog':
       if (!env.D360_API_KEY) throw new Error('D360_API_KEY is not set');
       return new Dialog360Provider({ apiKey: env.D360_API_KEY, baseUrl: env.D360_BASE_URL });
+    case 'bsp':
+      if (!env.WA_BSP_MESSAGES_URL || !env.WA_BSP_AUTH_VALUE) throw new Error('WA_BSP_MESSAGES_URL / WA_BSP_AUTH_VALUE not set');
+      return new GenericBspProvider({
+        messagesUrl: env.WA_BSP_MESSAGES_URL,
+        authHeader: env.WA_BSP_AUTH_HEADER || 'Authorization',
+        authValue: env.WA_BSP_AUTH_VALUE,
+        phoneNumberId: env.WA_PHONE_NUMBER_ID,
+      });
     case 'cloud_api':
       if (!env.WA_PHONE_NUMBER_ID || !env.WA_ACCESS_TOKEN) throw new Error('WA_PHONE_NUMBER_ID / WA_ACCESS_TOKEN not set');
       return new CloudApiProvider({ phoneNumberId: env.WA_PHONE_NUMBER_ID, accessToken: env.WA_ACCESS_TOKEN, graphVersion: env.WA_GRAPH_VERSION });

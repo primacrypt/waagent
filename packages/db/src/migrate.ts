@@ -8,7 +8,7 @@ const MIGRATIONS_DIR = join(__dirname, '..', 'migrations');
  * Applies pending migrations as the schema owner, then (re)grants DML to the
  * application role. The app role is not the table owner, so RLS applies to it.
  */
-export async function migrate(ownerUrl: string, appRole = process.env.APP_DB_ROLE ?? 'nusa_app', appPassword = process.env.APP_DB_PASSWORD) {
+export async function migrate(ownerUrl: string, appRole = process.env.APP_DB_ROLE ?? 'ordexhaust_app', appPassword = process.env.APP_DB_PASSWORD) {
   const c = new Client({ connectionString: ownerUrl });
   await c.connect();
   try {

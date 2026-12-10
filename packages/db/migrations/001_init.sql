@@ -1,4 +1,4 @@
--- NUSA AI initial schema (Phase 1-3 + knowledge/style tables used by the RAG pipeline)
+-- ORDexhaust AI initial schema (Phase 1-3 + knowledge/style tables used by the RAG pipeline)
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
@@ -39,7 +39,7 @@ CREATE TABLE user_business_roles (
 
 CREATE TABLE whatsapp_accounts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  provider text NOT NULL CHECK (provider IN ('cloud_api','360dialog','mock')),
+  provider text NOT NULL CHECK (provider IN ('cloud_api','bsp','360dialog','mock')),
   waba_id text,
   phone_number_id text NOT NULL UNIQUE,
   display_phone text,
@@ -219,7 +219,7 @@ CREATE TABLE knowledge_chunks (
   ordinal int NOT NULL,
   content text NOT NULL,
   metadata jsonb NOT NULL DEFAULT '{}',
-  embedding vector(1536)
+  embedding vector(1024)
 );
 CREATE INDEX knowledge_chunks_business ON knowledge_chunks (business_id);
 CREATE INDEX knowledge_chunks_embedding ON knowledge_chunks USING hnsw (embedding vector_cosine_ops);
@@ -245,7 +245,7 @@ CREATE TABLE style_examples (
   source text NOT NULL DEFAULT 'chat_export',
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
   reviewed_by uuid REFERENCES users(id),
-  embedding vector(1536),
+  embedding vector(1024),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX style_examples_business ON style_examples (business_id, status);
@@ -267,7 +267,7 @@ CREATE TABLE audit_logs (
 -- ---------- Row-Level Security for business-scoped knowledge ----------
 -- The app role sets `app.business_ids` (comma separated uuids) per transaction.
 -- `app.scope = 'system'` is only set by trusted background paths that are not AI retrieval.
-CREATE OR REPLACE FUNCTION nusa_business_allowed(b uuid) RETURNS boolean
+CREATE OR REPLACE FUNCTION ordexhaust_business_allowed(b uuid) RETURNS boolean
 LANGUAGE sql STABLE AS $$
   SELECT current_setting('app.scope', true) = 'system'
       OR b = ANY (string_to_array(coalesce(nullif(current_setting('app.business_ids', true), ''), '00000000-0000-0000-0000-000000000000'), ',')::uuid[])
@@ -277,7 +277,7 @@ ALTER TABLE knowledge_documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE knowledge_chunks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE style_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE style_examples ENABLE ROW LEVEL SECURITY;
-CREATE POLICY biz_isolation ON knowledge_documents USING (nusa_business_allowed(business_id)) WITH CHECK (nusa_business_allowed(business_id));
-CREATE POLICY biz_isolation ON knowledge_chunks USING (nusa_business_allowed(business_id)) WITH CHECK (nusa_business_allowed(business_id));
-CREATE POLICY biz_isolation ON style_profiles USING (nusa_business_allowed(business_id)) WITH CHECK (nusa_business_allowed(business_id));
-CREATE POLICY biz_isolation ON style_examples USING (nusa_business_allowed(business_id)) WITH CHECK (nusa_business_allowed(business_id));
+CREATE POLICY biz_isolation ON knowledge_documents USING (ordexhaust_business_allowed(business_id)) WITH CHECK (ordexhaust_business_allowed(business_id));
+CREATE POLICY biz_isolation ON knowledge_chunks USING (ordexhaust_business_allowed(business_id)) WITH CHECK (ordexhaust_business_allowed(business_id));
+CREATE POLICY biz_isolation ON style_profiles USING (ordexhaust_business_allowed(business_id)) WITH CHECK (ordexhaust_business_allowed(business_id));
+CREATE POLICY biz_isolation ON style_examples USING (ordexhaust_business_allowed(business_id)) WITH CHECK (ordexhaust_business_allowed(business_id));

@@ -1,10 +1,10 @@
-import { buildContainer, loadEnv } from '@nusa/runtime';
+import { buildContainer, loadEnv } from '@ordexhaust/runtime';
 import { startWorkers } from './workers';
 
 /**
  * One image, several roles. QUEUES selects which queues this container consumes:
- *   nusa-message-worker: QUEUES=webhook,outbound
- *   nusa-ai-worker:      QUEUES=ai
+ *   ordexhaust-message-worker: QUEUES=webhook,outbound
+ *   ordexhaust-ai-worker:      QUEUES=ai
  */
 async function main() {
   const app = buildContainer(loadEnv());

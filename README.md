@@ -1,6 +1,6 @@
-# NUSA AI Conversational Agent
+# ORDexhaust AI Conversational Agent
 
-Platform AI customer service WhatsApp untuk beberapa bisnis dalam satu nomor, memakai WhatsApp Coexistence lewat BSP (360dialog). AI membalas dengan gaya pemilik bisnis, dan berhenti begitu manusia membalas, baik dari HP maupun dari dashboard.
+Platform AI customer service WhatsApp untuk beberapa bisnis dalam satu nomor, memakai WhatsApp Coexistence lewat BSP (belum ditentukan; adapter generik). AI membalas dengan Claude (Anthropic) dan gaya pemilik bisnis, dan berhenti begitu manusia membalas, baik dari HP maupun dari dashboard.
 
 ## Status
 
@@ -8,7 +8,8 @@ Platform AI customer service WhatsApp untuk beberapa bisnis dalam satu nomor, me
 | --- | --- |
 | Skema DB + migrasi (Postgres 16, pgvector, Row-Level Security per bisnis) | Selesai |
 | State machine percakapan + outbound guard anti balasan ganda | Selesai, teruji |
-| Adapter WhatsApp: 360dialog, Meta Cloud API, mock | Selesai (mock teruji, 360dialog/Cloud API belum diuji ke nomor asli) |
+| Adapter WhatsApp: BSP generik (kompatibel Cloud API), Meta Cloud API langsung, preset 360dialog, mock | Selesai (mock teruji, belum diuji ke nomor asli karena BSP belum dipilih) |
+| AI: Anthropic Claude (structured output, prompt caching, fallback saat refusal); embedding Voyage AI | Selesai (request diuji dengan mock HTTP) |
 | Webhook: pesan masuk, `smb_message_echoes`, status, history, kontak, `account_update` | Selesai |
 | Takeover (HP dan dashboard), Resume, Resume & Continue, Pause, Close | Selesai, teruji |
 | Knowledge base (CSV, FAQ, teks) dengan versi, publish, rollback, pencarian semantik | Selesai |
@@ -28,8 +29,8 @@ apps/web        Next.js dashboard (inbox, Training Studio)
 apps/worker     BullMQ: webhook, ai-reply (debounce), outbound (20 msg/s cap)
 packages/domain state machine + outbound guard (tanpa I/O)
 packages/db     migrasi SQL, pool, helper transaksi + RLS
-packages/whatsapp  provider (360dialog, Cloud API, mock), parser webhook, verifikasi signature
-packages/ai     adapter LLM (OpenAI-compatible), parser export chat, gaya, chunker, prompt, guardrail
+packages/whatsapp  provider (BSP generik, Cloud API, 360dialog, mock), parser webhook, verifikasi signature
+packages/ai     adapter Claude (Anthropic) + embedding Voyage AI, parser export chat, gaya, chunker, prompt, guardrail
 packages/core   layanan: percakapan, outbound, knowledge, gaya, AI orchestrator, routing bisnis
 packages/runtime   env (zod), antrian, wiring service
 infra/          Dockerfile, docker-compose, nginx, backup
@@ -70,13 +71,21 @@ curl -X POST localhost:4000/dev/simulate -H "authorization: Bearer $TOKEN" -H 'c
   -d '{"kind":"echo","waId":"6281234567","text":"saya bantu langsung ya kak"}'   # = pemilik membalas dari HP
 ```
 
-Tanpa `OPENAI_API_KEY`, AI memakai balasan stub dan embedding lokal (hanya untuk uji).
+Tanpa `ANTHROPIC_API_KEY`, AI memakai balasan stub. Tanpa `VOYAGE_API_KEY`, pencarian knowledge memakai embedding lokal. Keduanya hanya untuk uji.
+
+## AI
+
+- Model: `ANTHROPIC_MODEL` (default `claude-opus-5-5`; bisa `claude-sonnet-5-5` atau `claude-haiku-5-5` untuk biaya lebih rendah). Kedalaman berpikir: `ANTHROPIC_EFFORT` (default `low`, cukup untuk chat CS).
+- Keputusan AI (reply / handoff / ask_business / no_reply) dibatasi JSON schema (structured output).
+- Bagian prompt yang stabil per bisnis (profil, kebijakan, gaya, aturan) di-cache. Pengetahuan, contoh, dan riwayat chat dikirim terpisah sebagai data tidak tepercaya.
+- Fallback di server Anthropic aktif (`server-side-fallback`): jika model menolak, permintaan diulang otomatis ke model cadangan. Jika tetap ditolak, percakapan diserahkan ke admin. Matikan dengan `ANTHROPIC_FALLBACKS=off`.
+- Embedding: Voyage AI `voyage-4` (multibahasa, 1024 dimensi). Anthropic tidak menyediakan API embedding.
 
 ## Tes
 
 ```bash
-createdb nusa_test   # owner: postgres/postgres di localhost, atau set TEST_DATABASE_OWNER_URL
-pnpm test            # 49 tes: unit, race takeover, isolasi RLS, e2e API + worker
+createdb ordexhaust_test   # owner: postgres/postgres di localhost, atau set TEST_DATABASE_OWNER_URL
+pnpm test            # 56 tes: unit, race takeover, isolasi RLS, e2e API + worker
 ```
 
 ## API ringkas
@@ -93,7 +102,7 @@ pnpm test            # 49 tes: unit, race takeover, isolasi RLS, e2e API + worke
 | GET | `/businesses/:id/knowledge/search?q=` | viewer |
 | POST | `/businesses/:id/style/import` (ownerNames, raw export .txt) | admin |
 | POST | `/businesses/:id/style/examples/:exampleId/review`, `/style/profiles/:profileId/approve` | owner |
-| POST | `/webhooks/360dialog/:token`, `/webhooks/whatsapp` (Meta) | signature/token |
+| POST | `/webhooks/bsp/:token` (BSP mana pun), `/webhooks/whatsapp` (Meta langsung) | token/signature |
 | GET | `/health`, `/admin/status`, `/admin/audit` | publik / admin |
 
 Event real-time (Socket.IO, `auth: { token }`): `conversation.state`, `message.new`, `message.status`, `account.alert`.

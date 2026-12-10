@@ -1,6 +1,6 @@
-import { Pool, withTx } from '@nusa/db';
-import { ConversationState } from '@nusa/domain';
-import { LlmProvider, buildPrompt, findUngroundedPrices, parseDecision } from '@nusa/ai';
+import { Pool, withTx } from '@ordexhaust/db';
+import { ConversationState } from '@ordexhaust/domain';
+import { DECISION_SCHEMA, LlmProvider, buildPrompt, findUngroundedPrices, parseDecision } from '@ordexhaust/ai';
 import { routeBusiness } from './business-router';
 import { ConversationService } from './conversation.service';
 import { AiMode } from './hooks';
@@ -79,8 +79,10 @@ export class AiReplyService {
     let decision;
     let runId: string;
     try {
-      const res = await this.llm.chat(messages, { json: true });
-      decision = parseDecision(res.text);
+      const res = await this.llm.chat(messages, { jsonSchema: DECISION_SCHEMA });
+      decision = res.refused
+        ? { action: 'handoff' as const, reply: undefined, reason: `model refused (${res.stopReason ?? 'refusal'})` }
+        : parseDecision(res.text);
       if (decision.reply && (decision.action === 'reply' || decision.action === 'ask_business')) {
         const bad = findUngroundedPrices(decision.reply, knowledge.map((k) => k.content));
         if (bad.length) decision = { action: 'handoff' as const, reply: undefined, reason: `ungrounded price: ${bad.join(', ')}` };

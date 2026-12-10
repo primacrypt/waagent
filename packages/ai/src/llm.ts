@@ -1,3 +1,4 @@
+import Anthropic from '@anthropic-ai/sdk';
 import { createHash } from 'crypto';
 
 export interface ChatMessage {
@@ -8,62 +9,114 @@ export interface ChatMessage {
 export interface ChatResult {
   text: string;
   model: string;
+  /** True when the model declined (stop_reason "refusal") even after server-side fallbacks. */
+  refused?: boolean;
+  stopReason?: string;
   tokensIn?: number;
   tokensOut?: number;
+}
+
+export interface ChatOptions {
+  /** JSON Schema the answer must follow (structured output). */
+  jsonSchema?: Record<string, unknown>;
+  maxTokens?: number;
 }
 
 /** Provider abstraction: business logic never imports a vendor SDK directly. */
 export interface LlmProvider {
   readonly model: string;
-  chat(messages: ChatMessage[], opts?: { json?: boolean; temperature?: number; maxTokens?: number }): Promise<ChatResult>;
+  chat(messages: ChatMessage[], opts?: ChatOptions): Promise<ChatResult>;
 }
+
+export type EmbeddingKind = 'document' | 'query';
 
 export interface EmbeddingProvider {
   readonly dimensions: number;
-  embed(texts: string[]): Promise<number[][]>;
+  embed(texts: string[], kind?: EmbeddingKind): Promise<number[][]>;
 }
 
-export const EMBEDDING_DIMENSIONS = 1536;
+/** Must match vector(N) in the database migrations. */
+export const EMBEDDING_DIMENSIONS = 1024;
 
-/** OpenAI-compatible HTTP adapter (works for OpenAI and compatible gateways via OPENAI_BASE_URL). */
-export class OpenAiProvider implements LlmProvider, EmbeddingProvider {
-  readonly dimensions = EMBEDDING_DIMENSIONS;
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+/**
+ * Anthropic (Claude) adapter.
+ * - The first system message is the stable part of the prompt and is cached (cache_control).
+ * - Structured output (json_schema) constrains the decision JSON.
+ * - Server-side refusal fallbacks are enabled ("default" routing); a refusal that survives the
+ *   fallback chain is reported as `refused` so the caller hands the chat to a human.
+ * - No temperature / top_p: current Claude models reject sampling parameters.
+ */
+export class AnthropicProvider implements LlmProvider {
+  private readonly client: Anthropic;
   constructor(
-    private readonly cfg: { apiKey: string; model: string; embeddingModel?: string; baseUrl?: string; timeoutMs?: number },
-  ) {}
+    private readonly cfg: { apiKey?: string; model: string; effort: Effort; timeoutMs?: number; fallbacks?: boolean; fetch?: typeof fetch },
+  ) {
+    this.client = new Anthropic({ apiKey: cfg.apiKey, timeout: cfg.timeoutMs ?? 90_000, maxRetries: 2, ...(cfg.fetch ? { fetch: cfg.fetch } : {}) });
+  }
   get model() {
     return this.cfg.model;
   }
-  private async call(path: string, body: unknown) {
-    const res = await fetch(`${this.cfg.baseUrl ?? 'https://api.openai.com/v1'}${path}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${this.cfg.apiKey}` },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(this.cfg.timeoutMs ?? 60000),
-    });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`LLM provider ${res.status}: ${text.slice(0, 300)}`);
-    return JSON.parse(text);
-  }
-  async chat(messages: ChatMessage[], opts: { json?: boolean; temperature?: number; maxTokens?: number } = {}): Promise<ChatResult> {
-    const j = await this.call('/chat/completions', {
+  async chat(messages: ChatMessage[], opts: ChatOptions = {}): Promise<ChatResult> {
+    const systemTexts = messages.filter((m) => m.role === 'system').map((m) => m.content);
+    const system = systemTexts.map((text, i) => ({
+      type: 'text' as const,
+      text,
+      ...(i === 0 ? { cache_control: { type: 'ephemeral' as const } } : {}),
+    }));
+    const convo = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }));
+
+    const res = await this.client.beta.messages.create({
       model: this.cfg.model,
-      messages,
-      temperature: opts.temperature ?? 0.4,
-      max_tokens: opts.maxTokens ?? 600,
-      ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
+      max_tokens: opts.maxTokens ?? 4000,
+      system,
+      messages: convo,
+      output_config: {
+        effort: this.cfg.effort,
+        ...(opts.jsonSchema ? { format: { type: 'json_schema' as const, schema: opts.jsonSchema } } : {}),
+      },
+      ...(this.cfg.fallbacks === false ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
     });
+
+    const text = res.content
+      .filter((b): b is Extract<(typeof res.content)[number], { type: 'text' }> => b.type === 'text')
+      .map((b) => b.text)
+      .join('');
     return {
-      text: j.choices?.[0]?.message?.content ?? '',
-      model: j.model ?? this.cfg.model,
-      tokensIn: j.usage?.prompt_tokens,
-      tokensOut: j.usage?.completion_tokens,
+      text: res.stop_reason === 'refusal' ? '' : text,
+      refused: res.stop_reason === 'refusal',
+      stopReason: res.stop_reason ?? undefined,
+      model: res.model,
+      tokensIn: res.usage.input_tokens + (res.usage.cache_read_input_tokens ?? 0) + (res.usage.cache_creation_input_tokens ?? 0),
+      tokensOut: res.usage.output_tokens,
     };
   }
-  async embed(texts: string[]): Promise<number[][]> {
+}
+
+/**
+ * Voyage AI embeddings (Anthropic has no embeddings API; Voyage is the provider Anthropic's
+ * docs point to). voyage-4 is multilingual (works for Indonesian), 1024 dimensions by default.
+ */
+export class VoyageEmbeddingProvider implements EmbeddingProvider {
+  readonly dimensions = EMBEDDING_DIMENSIONS;
+  constructor(private readonly cfg: { apiKey: string; model?: string; baseUrl?: string; timeoutMs?: number; fetch?: typeof fetch }) {}
+  async embed(texts: string[], kind: EmbeddingKind = 'document'): Promise<number[][]> {
     if (texts.length === 0) return [];
-    const j = await this.call('/embeddings', { model: this.cfg.embeddingModel ?? 'text-embedding-3-small', input: texts });
-    return j.data.map((d: { embedding: number[] }) => d.embedding);
+    const res = await (this.cfg.fetch ?? fetch)(`${this.cfg.baseUrl ?? 'https://api.voyageai.com/v1'}/embeddings`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${this.cfg.apiKey}` },
+      body: JSON.stringify({ model: this.cfg.model ?? 'voyage-4', input: texts, input_type: kind, output_dimension: this.dimensions }),
+      signal: AbortSignal.timeout(this.cfg.timeoutMs ?? 60_000),
+    });
+    const body = await res.text();
+    if (!res.ok) throw new Error(`Embedding provider ${res.status}: ${body.slice(0, 300)}`);
+    const j = JSON.parse(body) as { data: Array<{ embedding: number[]; index: number }> };
+    const out = [...j.data].sort((a, b) => a.index - b.index).map((d) => d.embedding);
+    if (out.length !== texts.length || out.some((v) => v.length !== this.dimensions)) {
+      throw new Error(`Embedding provider returned unexpected shape (${out.length} vectors, expected ${texts.length}x${this.dimensions})`);
+    }
+    return out;
   }
 }
 
@@ -99,15 +152,19 @@ export class StubLlmProvider implements LlmProvider {
   }
 }
 
+const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+
 export function aiFromEnv(env = process.env): { llm: LlmProvider; embeddings: EmbeddingProvider } {
-  if (env.OPENAI_API_KEY) {
-    const p = new OpenAiProvider({
-      apiKey: env.OPENAI_API_KEY,
-      model: env.OPENAI_MODEL ?? 'gpt-4o-mini',
-      embeddingModel: env.OPENAI_EMBEDDING_MODEL,
-      baseUrl: env.OPENAI_BASE_URL,
-    });
-    return { llm: p, embeddings: p };
-  }
-  return { llm: new StubLlmProvider(), embeddings: new HashEmbeddingProvider() };
+  const llm: LlmProvider = env.ANTHROPIC_API_KEY
+    ? new AnthropicProvider({
+        apiKey: env.ANTHROPIC_API_KEY,
+        model: env.ANTHROPIC_MODEL || 'claude-opus-5-5',
+        effort: EFFORTS.includes(env.ANTHROPIC_EFFORT as Effort) ? (env.ANTHROPIC_EFFORT as Effort) : 'low',
+        fallbacks: env.ANTHROPIC_FALLBACKS !== 'off',
+      })
+    : new StubLlmProvider();
+  const embeddings: EmbeddingProvider = env.VOYAGE_API_KEY
+    ? new VoyageEmbeddingProvider({ apiKey: env.VOYAGE_API_KEY, model: env.VOYAGE_MODEL || 'voyage-4' })
+    : new HashEmbeddingProvider();
+  return { llm, embeddings };
 }

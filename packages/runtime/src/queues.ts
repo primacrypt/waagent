@@ -1,9 +1,9 @@
 import { Queue } from 'bullmq';
 import IORedis from 'ioredis';
-import type { AiMode, CoreEvent, CoreHooks } from '@nusa/core';
+import type { AiMode, CoreEvent, CoreHooks } from '@ordexhaust/core';
 
 export const QUEUE = { webhook: 'webhook', ai: 'ai-reply', outbound: 'outbound' } as const;
-export const EVENTS_CHANNEL = 'nusa:events';
+export const EVENTS_CHANNEL = 'ordexhaust:events';
 
 export interface WebhookJob {
   logId: number;

@@ -1,5 +1,5 @@
-import { Pool, withTx } from '@nusa/db';
-import { EmbeddingProvider, StyleGuide, buildStyleGuide, describeStyleGuide, extractExamples, parseChatExport, toTurns } from '@nusa/ai';
+import { Pool, withTx } from '@ordexhaust/db';
+import { EmbeddingProvider, StyleGuide, buildStyleGuide, describeStyleGuide, extractExamples, parseChatExport, toTurns } from '@ordexhaust/ai';
 import { toVector } from './knowledge.service';
 
 /**
@@ -65,7 +65,7 @@ export class StyleService {
 
   /** Approved style for prompting: description of the approved profile + nearest approved examples. */
   async forPrompt(businessId: string, customerText: string, k = 4) {
-    const [vec] = await this.embeddings.embed([customerText || 'halo']);
+    const [vec] = await this.embeddings.embed([customerText || 'halo'], 'query');
     return withTx(this.pool, async (c) => {
       const prof = await c.query(`SELECT guide FROM style_profiles WHERE business_id = $1 AND status = 'approved' ORDER BY version DESC LIMIT 1`, [businessId]);
       const ex = await c.query(

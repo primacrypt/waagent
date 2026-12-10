@@ -1,4 +1,4 @@
-import { PoolClient } from '@nusa/db';
+import { PoolClient } from '@ordexhaust/db';
 
 export interface BusinessRow {
   id: string;

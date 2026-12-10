@@ -7,20 +7,20 @@ import bcrypt from 'bcryptjs';
 import { authenticator } from 'otplib';
 import IORedis from 'ioredis';
 import type { Worker } from 'bullmq';
-import type { MockProvider } from '@nusa/whatsapp';
-import type { Container } from '@nusa/runtime';
+import type { MockProvider } from '@ordexhaust/whatsapp';
+import type { Container } from '@ordexhaust/runtime';
 import { resetDb } from '../../../packages/core/test/helpers';
 
 const REDIS_URL = 'redis://localhost:6379/15';
 Object.assign(process.env, {
   NODE_ENV: 'test',
-  DATABASE_URL: 'postgres://nusa_app:nusa_app@localhost:5432/nusa_test',
+  DATABASE_URL: 'postgres://ordexhaust_app:ordexhaust_app@localhost:5432/ordexhaust_test',
   REDIS_URL,
   JWT_SECRET: 'test-secret-test-secret-test-secret-123',
   CREDENTIALS_KEY: 'a'.repeat(64),
   WHATSAPP_PROVIDER: 'mock',
   WA_PHONE_NUMBER_ID: 'MOCK-PNID',
-  D360_WEBHOOK_TOKEN: 'd360-secret-token',
+  WA_WEBHOOK_TOKEN: 'bsp-secret-token-0123456789abcdef',
   AI_DEBOUNCE_MS: '200',
 });
 
@@ -52,9 +52,9 @@ beforeAll(async () => {
   await app.init();
   c = app.get(CONTAINER);
   workers = startWorkers(c);
-  const u = await c.pool.query(`INSERT INTO users (email, name, password_hash) VALUES ('owner@nusa.test', 'Owner', $1) RETURNING id`, [await bcrypt.hash('correct horse battery', 4)]);
+  const u = await c.pool.query(`INSERT INTO users (email, name, password_hash) VALUES ('owner@ordexhaust.test', 'Owner', $1) RETURNING id`, [await bcrypt.hash('correct horse battery', 4)]);
   await c.pool.query(`INSERT INTO user_business_roles (user_id, business_id, role) VALUES ($1, NULL, 'owner')`, [u.rows[0].id]);
-  const v = await c.pool.query(`INSERT INTO users (email, name, password_hash) VALUES ('viewer@nusa.test', 'Viewer', $1) RETURNING id`, [await bcrypt.hash('viewer password 1', 4)]);
+  const v = await c.pool.query(`INSERT INTO users (email, name, password_hash) VALUES ('viewer@ordexhaust.test', 'Viewer', $1) RETURNING id`, [await bcrypt.hash('viewer password 1', 4)]);
   await c.pool.query(`INSERT INTO user_business_roles (user_id, business_id, role) VALUES ($1, NULL, 'viewer')`, [v.rows[0].id]);
   await c.pool.query(`INSERT INTO whatsapp_accounts (provider, phone_number_id, status) VALUES ('mock', 'MOCK-PNID', 'connected')`);
 });
@@ -66,19 +66,19 @@ afterAll(async () => {
 
 describe('API end to end (real Postgres + Redis + BullMQ workers, mock WhatsApp)', () => {
   it('login, then MFA becomes mandatory once enabled', async () => {
-    await http().post('/auth/login').send({ email: 'owner@nusa.test', password: 'wrong' }).expect(401);
-    token = (await http().post('/auth/login').send({ email: 'owner@nusa.test', password: 'correct horse battery' }).expect(201)).body.token;
+    await http().post('/auth/login').send({ email: 'owner@ordexhaust.test', password: 'wrong' }).expect(401);
+    token = (await http().post('/auth/login').send({ email: 'owner@ordexhaust.test', password: 'correct horse battery' }).expect(201)).body.token;
     const setup = (await auth(http().post('/auth/mfa/setup')).expect(201)).body;
     await auth(http().post('/auth/mfa/enable')).send({ secret: setup.secret, otp: authenticator.generate(setup.secret) }).expect(201);
-    const noOtp = await http().post('/auth/login').send({ email: 'owner@nusa.test', password: 'correct horse battery' }).expect(401);
+    const noOtp = await http().post('/auth/login').send({ email: 'owner@ordexhaust.test', password: 'correct horse battery' }).expect(401);
     expect(noOtp.body.message).toBe('otp_required');
-    token = (await http().post('/auth/login').send({ email: 'owner@nusa.test', password: 'correct horse battery', otp: authenticator.generate(setup.secret) }).expect(201)).body.token;
+    token = (await http().post('/auth/login').send({ email: 'owner@ordexhaust.test', password: 'correct horse battery', otp: authenticator.generate(setup.secret) }).expect(201)).body.token;
     await http().get('/conversations').expect(401);
   });
 
   let businessId: string;
   it('creates a business and publishes a catalog', async () => {
-    businessId = (await auth(http().post('/businesses')).send({ slug: 'gamis', name: 'Nusa Gamis', routingKeywords: ['gamis'] }).expect(201)).body.id;
+    businessId = (await auth(http().post('/businesses')).send({ slug: 'gamis', name: 'Toko Gamis', routingKeywords: ['gamis'] }).expect(201)).body.id;
     const doc = (await auth(http().post(`/businesses/${businessId}/knowledge`)).send({ title: 'Katalog', kind: 'product', format: 'csv', content: 'Produk,Harga\nGamis Hitam L,185000\n' }).expect(201)).body;
     await auth(http().post(`/businesses/${businessId}/knowledge/${doc.documentId}/publish`)).expect(201);
     const hits = (await auth(http().get(`/businesses/${businessId}/knowledge/search`).query({ q: 'gamis hitam' })).expect(200)).body;
@@ -86,19 +86,19 @@ describe('API end to end (real Postgres + Redis + BullMQ workers, mock WhatsApp)
   });
 
   let convId: string;
-  it('360dialog webhook: wrong token rejected, valid one flows to an AI reply', async () => {
+  it('BSP webhook: wrong token rejected, valid one flows to an AI reply', async () => {
     const payload = (id: string, text: string) => ({
       object: 'whatsapp_business_account',
       entry: [{ id: 'W', changes: [{ field: 'messages', value: { messaging_product: 'whatsapp', metadata: { phone_number_id: 'MOCK-PNID', display_phone_number: '620' }, contacts: [{ wa_id: '628111122', profile: { name: 'Budi' } }], messages: [{ from: '628111122', id, timestamp: String(Math.floor(Date.now() / 1000)), type: 'text', text: { body: text } }] } }] }],
     });
-    await http().post('/webhooks/360dialog/nope').send(payload('wamid.X0', 'gamis ready?')).expect(403);
-    await http().post('/webhooks/360dialog/d360-secret-token').send(payload('wamid.X1', 'gamis hitam ready?')).expect(200);
-    await http().post('/webhooks/360dialog/d360-secret-token').send(payload('wamid.X1', 'gamis hitam ready?')).expect(200); // Meta retry
+    await http().post('/webhooks/bsp/nope').send(payload('wamid.X0', 'gamis ready?')).expect(403);
+    await http().post('/webhooks/bsp/bsp-secret-token-0123456789abcdef').send(payload('wamid.X1', 'gamis hitam ready?')).expect(200);
+    await http().post('/webhooks/bsp/bsp-secret-token-0123456789abcdef').send(payload('wamid.X1', 'gamis hitam ready?')).expect(200); // Meta retry
     await until(() => sent().length === 1);
     const list = (await auth(http().get('/conversations')).expect(200)).body;
     expect(list).toHaveLength(1);
     convId = list[0].id;
-    expect(list[0].business_name).toBe('Nusa Gamis');
+    expect(list[0].business_name).toBe('Toko Gamis');
     await new Promise((r) => setTimeout(r, 500));
     expect(sent()).toHaveLength(1); // no duplicate reply for the retried webhook
   });
@@ -112,7 +112,7 @@ describe('API end to end (real Postgres + Redis + BullMQ workers, mock WhatsApp)
   });
 
   it('a viewer cannot resume; an owner can Resume & Continue', async () => {
-    const viewerToken = (await http().post('/auth/login').send({ email: 'viewer@nusa.test', password: 'viewer password 1' })).body.token;
+    const viewerToken = (await http().post('/auth/login').send({ email: 'viewer@ordexhaust.test', password: 'viewer password 1' })).body.token;
     await http().post(`/conversations/${convId}/resume`).set('authorization', `Bearer ${viewerToken}`).send({ mode: 'resume_continue' }).expect(403);
     await auth(http().post(`/conversations/${convId}/resume`)).send({ mode: 'resume_continue' }).expect(201);
     await until(() => sent().length === 2);

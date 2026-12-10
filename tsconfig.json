@@ -4,22 +4,22 @@
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
-      "@nusa/domain": [
+      "@ordexhaust/domain": [
         "packages/domain/src"
       ],
-      "@nusa/db": [
+      "@ordexhaust/db": [
         "packages/db/src"
       ],
-      "@nusa/whatsapp": [
+      "@ordexhaust/whatsapp": [
         "packages/whatsapp/src"
       ],
-      "@nusa/ai": [
+      "@ordexhaust/ai": [
         "packages/ai/src"
       ],
-      "@nusa/core": [
+      "@ordexhaust/core": [
         "packages/core/src"
       ],
-      "@nusa/runtime": [
+      "@ordexhaust/runtime": [
         "packages/runtime/src"
       ]
     }

@@ -1,7 +1,7 @@
-import { createPool, Pool } from '@nusa/db';
-import { aiFromEnv } from '@nusa/ai';
-import { providerFromEnv, WhatsAppProvider } from '@nusa/whatsapp';
-import { AiReplyService, ConversationService, DashboardQueries, KnowledgeService, OutboundService, StyleService } from '@nusa/core';
+import { createPool, Pool } from '@ordexhaust/db';
+import { aiFromEnv } from '@ordexhaust/ai';
+import { providerFromEnv, WhatsAppProvider } from '@ordexhaust/whatsapp';
+import { AiReplyService, ConversationService, DashboardQueries, KnowledgeService, OutboundService, StyleService } from '@ordexhaust/core';
 import type IORedis from 'ioredis';
 import { Env } from './env';
 import { Queues, queueHooks, redisConnection } from './queues';

@@ -38,6 +38,24 @@ Balas HANYA JSON: {"action":"reply"|"handoff"|"ask_business"|"no_reply","reply":
 
 const esc = (s: string) => s.replace(/</g, '‹').replace(/>/g, '›');
 
+/** JSON Schema for structured output; parseDecision still validates defensively. */
+export const DECISION_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    action: { type: 'string', enum: ['reply', 'handoff', 'ask_business', 'no_reply'] },
+    reply: { type: 'string' },
+    reason: { type: 'string' },
+    usedKnowledgeIds: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['action', 'reply', 'reason', 'usedKnowledgeIds'],
+  additionalProperties: false,
+};
+
+/**
+ * Returns [system, user]. The system message holds only content that is stable per business
+ * (profile, policies, style, rules) so the provider can cache it. Everything that changes per
+ * message (knowledge hits, examples, summary, transcript) goes into the user message.
+ */
 export function buildPrompt(i: PromptInput): ChatMessage[] {
   const sys: string[] = [];
   if (i.business) {
@@ -48,22 +66,21 @@ export function buildPrompt(i: PromptInput): ChatMessage[] {
     sys.push(`Kamu membalas WhatsApp untuk beberapa bisnis: ${i.otherBusinessNames.join(', ')}. Bisnis yang dimaksud pelanggan belum diketahui.`);
   }
   if (i.styleDescription) sys.push(`GAYA KOMUNIKASI PEMILIK:\n${i.styleDescription}`);
+  sys.push(RULES);
+
+  const parts: string[] = [];
   if (i.examples.length) {
-    sys.push(
+    parts.push(
       'CONTOH BALASAN ASLI PEMILIK (tiru gaya, bukan isinya):\n' +
         i.examples.map((e) => `<contoh>\nPelanggan: ${esc(e.customerText)}\nPemilik: ${esc(e.ownerReply)}\n</contoh>`).join('\n'),
     );
   }
-  sys.push(
+  parts.push(
     i.knowledge.length
       ? 'PENGETAHUAN (satu-satunya sumber fakta):\n' + i.knowledge.map((k) => `<pengetahuan id="${k.id}">\n${esc(k.content)}\n</pengetahuan>`).join('\n')
       : 'PENGETAHUAN: (tidak ada yang relevan ditemukan)',
   );
-  if (i.summary) sys.push(`RINGKASAN PERCAKAPAN SEBELUMNYA:\n${esc(i.summary)}`);
-  if (i.mode === 'resume_continue') {
-    sys.push('Admin baru saja menyerahkan percakapan kembali ke kamu. Jawab hanya pertanyaan pelanggan yang BELUM dijawab. Jika semua sudah dijawab, pilih action "no_reply".');
-  }
-  sys.push(RULES);
+  if (i.summary) parts.push(`RINGKASAN PERCAKAPAN SEBELUMNYA:\n${esc(i.summary)}`);
 
   const transcript = i.history
     .map((m) => {
@@ -71,10 +88,15 @@ export function buildPrompt(i: PromptInput): ChatMessage[] {
       return `${who}: ${esc(m.body ?? '[media]')}`;
     })
     .join('\n');
+  parts.push(`<pesan_pelanggan>\nRiwayat terbaru (lama ke baru):\n${transcript}\n</pesan_pelanggan>`);
+  if (i.mode === 'resume_continue') {
+    parts.push('Admin baru saja menyerahkan percakapan kembali ke kamu. Jawab hanya pertanyaan pelanggan yang BELUM dijawab. Jika semua sudah dijawab, pilih action "no_reply".');
+  }
+  parts.push('Tentukan balasan berikutnya.');
 
   return [
     { role: 'system', content: sys.join('\n\n') },
-    { role: 'user', content: `<pesan_pelanggan>\nRiwayat terbaru (lama ke baru):\n${transcript}\n</pesan_pelanggan>\n\nTentukan balasan berikutnya.` },
+    { role: 'user', content: parts.join('\n\n') },
   ];
 }
 

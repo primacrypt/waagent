@@ -1,8 +1,8 @@
 import { Body, Controller, ForbiddenException, Get, Headers, HttpCode, Inject, Param, Post, Query, Req } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Request } from 'express';
-import { verifyMetaSignature, verifySharedToken } from '@nusa/whatsapp';
-import type { Container } from '@nusa/runtime';
+import { verifyMetaSignature, verifySharedToken } from '@ordexhaust/whatsapp';
+import type { Container } from '@ordexhaust/runtime';
 import { Public } from '../auth/auth';
 import { CONTAINER } from '../tokens';
 
@@ -38,11 +38,14 @@ export class WebhookController {
     return this.accept('cloud_api', ok, body);
   }
 
-  /** 360dialog forwards Meta-shaped payloads; authenticated by a secret token in the URL. */
-  @Post('360dialog/:token')
+  /**
+   * Any BSP that forwards Meta-shaped (Cloud API) webhook payloads. The BSP is not hard-coded:
+   * register https://<domain>/api/webhooks/bsp/<WA_WEBHOOK_TOKEN> in the BSP's dashboard.
+   */
+  @Post('bsp/:token')
   @HttpCode(200)
-  dialog360(@Param('token') token: string, @Body() body: unknown) {
-    const ok = Boolean(this.app.env.D360_WEBHOOK_TOKEN && verifySharedToken(token, this.app.env.D360_WEBHOOK_TOKEN));
-    return this.accept('360dialog', ok, body);
+  bsp(@Param('token') token: string, @Body() body: unknown) {
+    const ok = Boolean(this.app.env.WA_WEBHOOK_TOKEN && verifySharedToken(token, this.app.env.WA_WEBHOOK_TOKEN));
+    return this.accept(this.app.env.WHATSAPP_PROVIDER, ok, body);
   }
 }

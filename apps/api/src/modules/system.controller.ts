@@ -1,6 +1,6 @@
 import { Body, Controller, ForbiddenException, Get, Inject, Post } from '@nestjs/common';
 import { z } from 'zod';
-import type { Container } from '@nusa/runtime';
+import type { Container } from '@ordexhaust/runtime';
 import { AuthUser, CurrentUser, Public, assertRole } from '../auth/auth';
 import { CONTAINER } from '../tokens';
 import { parse } from '../validate';

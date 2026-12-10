@@ -20,7 +20,7 @@ function normalizeMessage(m: any, customerWaId: string): NormalizedMessage {
 const digits = (s: string | undefined) => (s ?? '').replace(/\D/g, '');
 
 /**
- * Turns a WhatsApp Cloud API webhook body (also what 360dialog v2 forwards) into normalized events.
+ * Turns a WhatsApp Cloud API webhook body (also what Cloud API–compatible BSPs forward) into normalized events.
  * Handles: messages, statuses, smb_message_echoes, history, smb_app_state_sync, account_update.
  */
 export function parseWebhook(body: any): WebhookEvent[] {

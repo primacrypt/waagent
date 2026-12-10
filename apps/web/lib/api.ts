@@ -1,6 +1,6 @@
 'use client';
 
-const TOKEN_KEY = 'nusa.token';
+const TOKEN_KEY = 'ordexhaust.token';
 
 export const getToken = () => (typeof window === 'undefined' ? null : localStorage.getItem(TOKEN_KEY));
 export const setToken = (t: string | null) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY));

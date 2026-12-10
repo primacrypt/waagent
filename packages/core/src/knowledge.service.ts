@@ -1,5 +1,5 @@
-import { Pool, withTx } from '@nusa/db';
-import { EmbeddingProvider, chunkCsv, chunkFaq, chunkText, Chunk } from '@nusa/ai';
+import { Pool, withTx } from '@ordexhaust/db';
+import { EmbeddingProvider, chunkCsv, chunkFaq, chunkText, Chunk } from '@ordexhaust/ai';
 
 export const toVector = (v: number[]) => `[${v.join(',')}]`;
 
@@ -75,7 +75,7 @@ export class KnowledgeService {
    * Row-Level Security (the transaction can only see rows of businessId).
    */
   async search(businessId: string, query: string, k = 5): Promise<Array<{ id: string; content: string; score: number; title: string }>> {
-    const [vec] = await this.embeddings.embed([query]);
+    const [vec] = await this.embeddings.embed([query], 'query');
     return withTx(this.pool, async (c) =>
       (await c.query(
         `SELECT k.id, k.content, d.title, 1 - (k.embedding <=> $1) AS score

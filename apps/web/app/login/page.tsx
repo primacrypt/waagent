@@ -33,7 +33,7 @@ export default function LoginPage() {
   return (
     <main className="login">
       <form onSubmit={submit}>
-        <h1>NUSA AI</h1>
+        <h1>ORDexhaust AI</h1>
         <label className="field">
           Email
           <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />

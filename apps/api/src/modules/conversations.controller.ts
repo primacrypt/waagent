@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import type { Container } from '@nusa/runtime';
+import type { Container } from '@ordexhaust/runtime';
 import { AuthUser, CurrentUser, assertRole, businessIdsFor } from '../auth/auth';
 import { CONTAINER } from '../tokens';
 import { parse } from '../validate';

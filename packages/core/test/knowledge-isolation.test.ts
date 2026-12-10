@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { withTx } from '@nusa/db';
+import { withTx } from '@ordexhaust/db';
 import { harness, Harness, msg, PNID } from './helpers';
 
 let h: Harness;
@@ -58,15 +58,15 @@ describe('knowledge base', () => {
 });
 
 const EXPORT = `10/12/26 09.01 - Budi: Halo kak, gamis hitam ukuran L ready?
-10/12/26 09.03 - Toko Nusa: Halo kak 😊 ready kak, harganya 185rb ya
+10/12/26 09.03 - Toko Contoh: Halo kak 😊 ready kak, harganya 185rb ya
 10/12/26 09.04 - Budi: wah mahal kak, bisa kurang?
-10/12/26 09.06 - Toko Nusa: Maaf kak harga sudah pas 🙏 tapi free ongkir Jabodetabek kak
+10/12/26 09.06 - Toko Contoh: Maaf kak harga sudah pas 🙏 tapi free ongkir Jabodetabek kak
 10/12/26 09.08 - Budi: oke kak saya transfer ya
-10/12/26 09.09 - Toko Nusa: Siap kak, ditunggu ya 🙏😊`;
+10/12/26 09.09 - Toko Contoh: Siap kak, ditunggu ya 🙏😊`;
 
 describe('communication style + AI prompt', () => {
   it('chat export creates pending examples and a draft profile that the AI ignores until approved', async () => {
-    const imp = await h.style.importChatExport({ businessId: h.businessA, ownerNames: ['Toko Nusa'], raw: EXPORT });
+    const imp = await h.style.importChatExport({ businessId: h.businessA, ownerNames: ['Toko Contoh'], raw: EXPORT });
     expect(imp.examples).toBe(3);
     let sp = await h.style.forPrompt(h.businessA, 'ready kak?');
     expect(sp).toEqual({ description: null, examples: [] });
@@ -88,8 +88,8 @@ describe('communication style + AI prompt', () => {
     h.setResponder(() => JSON.stringify({ action: 'reply', reply: 'Gamis Hitam L harganya Rp 150.000 kak' }));
     const out = await h.ai.run(r.conversationId!, r.messageId!, 'reply');
     expect(out.status).toBe('handoff');
-    const prompt = h.llm.calls[0][0].content;
-    expect(prompt).toContain('Nusa Gamis');
+    const prompt = h.llm.calls[0].map((m) => m.content).join('\n');
+    expect(prompt).toContain('Toko Gamis');
     expect(prompt).toContain('185000');
     expect(prompt).not.toContain('Arabika');
     const conv = (await h.pool.query(`SELECT state, active_business_id FROM conversations`)).rows[0];

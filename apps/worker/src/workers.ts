@@ -1,6 +1,6 @@
 import { Worker } from 'bullmq';
-import { parseWebhook } from '@nusa/whatsapp';
-import { AiJob, Container, OutboundJob, QUEUE, WebhookJob, redisConnection } from '@nusa/runtime';
+import { parseWebhook } from '@ordexhaust/whatsapp';
+import { AiJob, Container, OutboundJob, QUEUE, WebhookJob, redisConnection } from '@ordexhaust/runtime';
 
 export function startWorkers(app: Container, roleList = process.env.QUEUES ?? 'webhook,ai,outbound'): Worker[] {
   const env = app.env;

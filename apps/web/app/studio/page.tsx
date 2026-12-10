@@ -223,7 +223,7 @@ export default function StudioPage() {
           <div className="grid2">
             <label className="field">
               Nama Anda persis seperti di file export (pisahkan koma)
-              <input value={st.owners} onChange={(e) => setSt({ ...st, owners: e.target.value })} placeholder="Toko Nusa" />
+              <input value={st.owners} onChange={(e) => setSt({ ...st, owners: e.target.value })} placeholder="Toko Contoh" />
             </label>
             <label className="field">
               File export (.txt)

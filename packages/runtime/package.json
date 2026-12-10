@@ -1,5 +1,5 @@
 {
-  "name": "@nusa/runtime",
+  "name": "@ordexhaust/runtime",
   "version": "0.1.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -8,10 +8,10 @@
     "typecheck": "tsc -p . --noEmit"
   },
   "dependencies": {
-    "@nusa/ai": "workspace:*",
-    "@nusa/core": "workspace:*",
-    "@nusa/db": "workspace:*",
-    "@nusa/whatsapp": "workspace:*",
+    "@ordexhaust/ai": "workspace:*",
+    "@ordexhaust/core": "workspace:*",
+    "@ordexhaust/db": "workspace:*",
+    "@ordexhaust/whatsapp": "workspace:*",
     "bullmq": "^6.7.13",
     "ioredis": "^6.1.1",
     "zod": "^4.6.7"

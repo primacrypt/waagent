@@ -1,9 +1,9 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
-import { ConflictError, NotFoundError } from '@nusa/core';
-import { buildContainer, loadEnv } from '@nusa/runtime';
-import type { Container } from '@nusa/runtime';
+import { ConflictError, NotFoundError } from '@ordexhaust/core';
+import { buildContainer, loadEnv } from '@ordexhaust/runtime';
+import type { Container } from '@ordexhaust/runtime';
 import { JwtGuard } from './auth/auth';
 import { EventsGateway } from './events.gateway';
 import { AuthController } from './modules/auth.controller';

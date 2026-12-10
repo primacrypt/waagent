@@ -1,4 +1,4 @@
-import { Pool, withTx } from '@nusa/db';
+import { Pool, withTx } from '@ordexhaust/db';
 
 /** Read models for the dashboard. */
 export class DashboardQueries {

@@ -3,7 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import bcrypt from 'bcryptjs';
 import { authenticator } from 'otplib';
 import { z } from 'zod';
-import type { Container } from '@nusa/runtime';
+import type { Container } from '@ordexhaust/runtime';
 import { AuthUser, CurrentUser, Public, signToken } from '../auth/auth';
 import { decryptSecret, encryptSecret } from '../crypto';
 import { CONTAINER } from '../tokens';
@@ -41,7 +41,7 @@ export class AuthController {
   @Post('mfa/setup')
   async mfaSetup(@CurrentUser() user: AuthUser) {
     const secret = authenticator.generateSecret();
-    return { secret, otpauthUrl: authenticator.keyuri(user.email, 'NUSA AI', secret) };
+    return { secret, otpauthUrl: authenticator.keyuri(user.email, 'ORDexhaust AI', secret) };
   }
 
   /** Step 2: confirm with a code; only then is MFA stored and enforced. */

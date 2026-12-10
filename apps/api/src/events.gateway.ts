@@ -1,8 +1,8 @@
 import { Inject, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { OnGatewayConnection, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import type { Server, Socket } from 'socket.io';
-import { EVENTS_CHANNEL, redisConnection } from '@nusa/runtime';
-import type { Container } from '@nusa/runtime';
+import { EVENTS_CHANNEL, redisConnection } from '@ordexhaust/runtime';
+import type { Container } from '@ordexhaust/runtime';
 import type IORedis from 'ioredis';
 import { loadAuthUser } from './auth/auth';
 import { CONTAINER } from './tokens';

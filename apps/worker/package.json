@@ -1,5 +1,5 @@
 {
-  "name": "@nusa/worker",
+  "name": "@ordexhaust/worker",
   "version": "0.1.0",
   "private": true,
   "main": "dist/main.js",
@@ -10,9 +10,9 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
-    "@nusa/core": "workspace:*",
-    "@nusa/runtime": "workspace:*",
-    "@nusa/whatsapp": "workspace:*",
+    "@ordexhaust/core": "workspace:*",
+    "@ordexhaust/runtime": "workspace:*",
+    "@ordexhaust/whatsapp": "workspace:*",
     "bullmq": "^6.7.13"
   }
 }

@@ -1,18 +1,18 @@
 import { Client } from 'pg';
-import { createPool, migrate, Pool } from '@nusa/db';
-import { HashEmbeddingProvider, StubLlmProvider, ChatMessage } from '@nusa/ai';
-import { MockProvider, NormalizedMessage } from '@nusa/whatsapp';
-import { AiReplyService, ConversationService, CoreHooks, KnowledgeService, OutboundService, StyleService } from '@nusa/core';
+import { createPool, migrate, Pool } from '@ordexhaust/db';
+import { HashEmbeddingProvider, StubLlmProvider, ChatMessage } from '@ordexhaust/ai';
+import { MockProvider, NormalizedMessage } from '@ordexhaust/whatsapp';
+import { AiReplyService, ConversationService, CoreHooks, KnowledgeService, OutboundService, StyleService } from '@ordexhaust/core';
 
-const OWNER_URL = process.env.TEST_DATABASE_OWNER_URL ?? 'postgres://postgres:postgres@localhost:5432/nusa_test';
-const APP_URL = process.env.TEST_DATABASE_URL ?? 'postgres://nusa_app:nusa_app@localhost:5432/nusa_test';
+const OWNER_URL = process.env.TEST_DATABASE_OWNER_URL ?? 'postgres://postgres:postgres@localhost:5432/ordexhaust_test';
+const APP_URL = process.env.TEST_DATABASE_URL ?? 'postgres://ordexhaust_app:ordexhaust_app@localhost:5432/ordexhaust_test';
 
 export async function resetDb() {
   const c = new Client({ connectionString: OWNER_URL });
   await c.connect();
   await c.query('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;');
   await c.end();
-  await migrate(OWNER_URL, 'nusa_app', 'nusa_app');
+  await migrate(OWNER_URL, 'ordexhaust_app', 'ordexhaust_app');
 }
 
 export const PNID = 'PNID-TEST';
@@ -48,8 +48,8 @@ export async function harness(): Promise<Harness> {
   const owner = new Client({ connectionString: OWNER_URL });
   await owner.connect();
   await owner.query(`INSERT INTO whatsapp_accounts (provider, phone_number_id, display_phone, status) VALUES ('mock', $1, '6281200000000', 'connected')`, [PNID]);
-  const a = (await owner.query(`INSERT INTO businesses (slug, name, routing_keywords) VALUES ('gamis', 'Nusa Gamis', '{gamis,khimar}') RETURNING id`)).rows[0].id;
-  const b = (await owner.query(`INSERT INTO businesses (slug, name, routing_keywords) VALUES ('kopi', 'Nusa Kopi', '{kopi,arabika}') RETURNING id`)).rows[0].id;
+  const a = (await owner.query(`INSERT INTO businesses (slug, name, routing_keywords) VALUES ('gamis', 'Toko Gamis', '{gamis,khimar}') RETURNING id`)).rows[0].id;
+  const b = (await owner.query(`INSERT INTO businesses (slug, name, routing_keywords) VALUES ('kopi', 'Toko Kopi', '{kopi,arabika}') RETURNING id`)).rows[0].id;
   const u = (await owner.query(`INSERT INTO users (email, name, password_hash) VALUES ('owner@test.local', 'Owner', 'x') RETURNING id`)).rows[0].id;
   await owner.end();
 

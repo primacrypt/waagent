@@ -1,5 +1,5 @@
 {
-  "name": "@nusa/core",
+  "name": "@ordexhaust/core",
   "version": "0.1.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -8,10 +8,10 @@
     "typecheck": "tsc -p . --noEmit"
   },
   "dependencies": {
-    "@nusa/ai": "workspace:*",
-    "@nusa/db": "workspace:*",
-    "@nusa/domain": "workspace:*",
-    "@nusa/whatsapp": "workspace:*",
+    "@ordexhaust/ai": "workspace:*",
+    "@ordexhaust/db": "workspace:*",
+    "@ordexhaust/domain": "workspace:*",
+    "@ordexhaust/whatsapp": "workspace:*",
     "pg": "^8.23.1"
   },
   "devDependencies": {

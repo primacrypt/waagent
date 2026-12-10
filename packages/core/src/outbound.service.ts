@@ -1,6 +1,6 @@
-import { Pool, withTx } from '@nusa/db';
-import { checkOutbound } from '@nusa/domain';
-import { DeliveryRejectedError, DeliveryUnknownError, WhatsAppProvider } from '@nusa/whatsapp';
+import { Pool, withTx } from '@ordexhaust/db';
+import { checkOutbound } from '@ordexhaust/domain';
+import { DeliveryRejectedError, DeliveryUnknownError, WhatsAppProvider } from '@ordexhaust/whatsapp';
 import { ConversationService, lockConversation } from './conversation.service';
 import { CoreHooks, Effects } from './hooks';
 

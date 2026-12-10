@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { createPool } from '@nusa/db';
+import { createPool } from '@ordexhaust/db';
 
 /**
  * Creates the first owner account, the WhatsApp account row and an example business.

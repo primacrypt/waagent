@@ -9,7 +9,7 @@ export function TopBar({ stats }: { stats?: Stats | null }) {
   const router = useRouter();
   return (
     <header className="topbar">
-      <span className="logo">NUSA AI</span>
+      <span className="logo">ORDexhaust AI</span>
       <nav>
         <Link href="/" className={path === '/' ? 'active' : ''}>
           Inbox

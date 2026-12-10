@@ -9,7 +9,7 @@ export function verifyMetaSignature(rawBody: Buffer | string, header: string | u
   return timingSafeEqual(Buffer.from(got, 'hex'), Buffer.from(expected, 'hex'));
 }
 
-/** 360dialog forwards Meta payloads without Meta's signature; we authenticate with a secret path/header token. */
+/** BSPs often forward Meta payloads without Meta's signature; we authenticate with a secret path token. */
 export function verifySharedToken(given: string | undefined, expected: string): boolean {
   if (!given || !expected || given.length !== expected.length) return false;
   return timingSafeEqual(Buffer.from(given), Buffer.from(expected));
