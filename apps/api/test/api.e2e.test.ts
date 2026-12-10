@@ -1,0 +1,137 @@
+import 'reflect-metadata';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { NestFactory } from '@nestjs/core';
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import bcrypt from 'bcryptjs';
+import { authenticator } from 'otplib';
+import IORedis from 'ioredis';
+import type { Worker } from 'bullmq';
+import type { MockProvider } from '@nusa/whatsapp';
+import type { Container } from '@nusa/runtime';
+import { resetDb } from '../../../packages/core/test/helpers';
+
+const REDIS_URL = 'redis://localhost:6379/15';
+Object.assign(process.env, {
+  NODE_ENV: 'test',
+  DATABASE_URL: 'postgres://nusa_app:nusa_app@localhost:5432/nusa_test',
+  REDIS_URL,
+  JWT_SECRET: 'test-secret-test-secret-test-secret-123',
+  CREDENTIALS_KEY: 'a'.repeat(64),
+  WHATSAPP_PROVIDER: 'mock',
+  WA_PHONE_NUMBER_ID: 'MOCK-PNID',
+  D360_WEBHOOK_TOKEN: 'd360-secret-token',
+  AI_DEBOUNCE_MS: '200',
+});
+
+let app: INestApplication;
+let c: Container;
+let workers: Worker[];
+let token: string;
+const http = () => request(app.getHttpServer());
+const auth = (r: request.Test) => r.set('authorization', `Bearer ${token}`);
+const until = async (fn: () => Promise<boolean> | boolean, ms = 8000) => {
+  const t = Date.now();
+  while (Date.now() - t < ms) {
+    if (await fn()) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('timeout waiting for condition');
+};
+const sent = () => (c.provider as MockProvider).sent;
+
+beforeAll(async () => {
+  await resetDb();
+  const r = new IORedis(REDIS_URL);
+  await r.flushdb();
+  r.disconnect();
+  const { AppModule } = await import('../src/app.module');
+  const { CONTAINER } = await import('../src/tokens');
+  const { startWorkers } = await import('../../worker/src/workers');
+  app = await NestFactory.create(AppModule, { rawBody: true, logger: false });
+  await app.init();
+  c = app.get(CONTAINER);
+  workers = startWorkers(c);
+  const u = await c.pool.query(`INSERT INTO users (email, name, password_hash) VALUES ('owner@nusa.test', 'Owner', $1) RETURNING id`, [await bcrypt.hash('correct horse battery', 4)]);
+  await c.pool.query(`INSERT INTO user_business_roles (user_id, business_id, role) VALUES ($1, NULL, 'owner')`, [u.rows[0].id]);
+  const v = await c.pool.query(`INSERT INTO users (email, name, password_hash) VALUES ('viewer@nusa.test', 'Viewer', $1) RETURNING id`, [await bcrypt.hash('viewer password 1', 4)]);
+  await c.pool.query(`INSERT INTO user_business_roles (user_id, business_id, role) VALUES ($1, NULL, 'viewer')`, [v.rows[0].id]);
+  await c.pool.query(`INSERT INTO whatsapp_accounts (provider, phone_number_id, status) VALUES ('mock', 'MOCK-PNID', 'connected')`);
+});
+
+afterAll(async () => {
+  await Promise.all((workers ?? []).map((w) => w.close()));
+  await app?.close();
+});
+
+describe('API end to end (real Postgres + Redis + BullMQ workers, mock WhatsApp)', () => {
+  it('login, then MFA becomes mandatory once enabled', async () => {
+    await http().post('/auth/login').send({ email: 'owner@nusa.test', password: 'wrong' }).expect(401);
+    token = (await http().post('/auth/login').send({ email: 'owner@nusa.test', password: 'correct horse battery' }).expect(201)).body.token;
+    const setup = (await auth(http().post('/auth/mfa/setup')).expect(201)).body;
+    await auth(http().post('/auth/mfa/enable')).send({ secret: setup.secret, otp: authenticator.generate(setup.secret) }).expect(201);
+    const noOtp = await http().post('/auth/login').send({ email: 'owner@nusa.test', password: 'correct horse battery' }).expect(401);
+    expect(noOtp.body.message).toBe('otp_required');
+    token = (await http().post('/auth/login').send({ email: 'owner@nusa.test', password: 'correct horse battery', otp: authenticator.generate(setup.secret) }).expect(201)).body.token;
+    await http().get('/conversations').expect(401);
+  });
+
+  let businessId: string;
+  it('creates a business and publishes a catalog', async () => {
+    businessId = (await auth(http().post('/businesses')).send({ slug: 'gamis', name: 'Nusa Gamis', routingKeywords: ['gamis'] }).expect(201)).body.id;
+    const doc = (await auth(http().post(`/businesses/${businessId}/knowledge`)).send({ title: 'Katalog', kind: 'product', format: 'csv', content: 'Produk,Harga\nGamis Hitam L,185000\n' }).expect(201)).body;
+    await auth(http().post(`/businesses/${businessId}/knowledge/${doc.documentId}/publish`)).expect(201);
+    const hits = (await auth(http().get(`/businesses/${businessId}/knowledge/search`).query({ q: 'gamis hitam' })).expect(200)).body;
+    expect(hits[0].content).toContain('185000');
+  });
+
+  let convId: string;
+  it('360dialog webhook: wrong token rejected, valid one flows to an AI reply', async () => {
+    const payload = (id: string, text: string) => ({
+      object: 'whatsapp_business_account',
+      entry: [{ id: 'W', changes: [{ field: 'messages', value: { messaging_product: 'whatsapp', metadata: { phone_number_id: 'MOCK-PNID', display_phone_number: '620' }, contacts: [{ wa_id: '628111122', profile: { name: 'Budi' } }], messages: [{ from: '628111122', id, timestamp: String(Math.floor(Date.now() / 1000)), type: 'text', text: { body: text } }] } }] }],
+    });
+    await http().post('/webhooks/360dialog/nope').send(payload('wamid.X0', 'gamis ready?')).expect(403);
+    await http().post('/webhooks/360dialog/d360-secret-token').send(payload('wamid.X1', 'gamis hitam ready?')).expect(200);
+    await http().post('/webhooks/360dialog/d360-secret-token').send(payload('wamid.X1', 'gamis hitam ready?')).expect(200); // Meta retry
+    await until(() => sent().length === 1);
+    const list = (await auth(http().get('/conversations')).expect(200)).body;
+    expect(list).toHaveLength(1);
+    convId = list[0].id;
+    expect(list[0].business_name).toBe('Nusa Gamis');
+    await new Promise((r) => setTimeout(r, 500));
+    expect(sent()).toHaveLength(1); // no duplicate reply for the retried webhook
+  });
+
+  it('owner replies from the phone (echo): AI stops, even when the customer writes again', async () => {
+    await auth(http().post('/dev/simulate')).send({ kind: 'echo', waId: '628111122', text: 'Halo kak, saya bantu langsung ya' }).expect(201);
+    await until(async () => (await c.pool.query(`SELECT state FROM conversations WHERE id = $1`, [convId])).rows[0].state === 'HUMAN_ACTIVE');
+    await auth(http().post('/dev/simulate')).send({ kind: 'customer', waId: '628111122', text: 'oke kak, ukuran L ya' }).expect(201);
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('a viewer cannot resume; an owner can Resume & Continue', async () => {
+    const viewerToken = (await http().post('/auth/login').send({ email: 'viewer@nusa.test', password: 'viewer password 1' })).body.token;
+    await http().post(`/conversations/${convId}/resume`).set('authorization', `Bearer ${viewerToken}`).send({ mode: 'resume_continue' }).expect(403);
+    await auth(http().post(`/conversations/${convId}/resume`)).send({ mode: 'resume_continue' }).expect(201);
+    await until(() => sent().length === 2);
+  });
+
+  it('dashboard reply takes over and is delivered; invalid transitions return 409', async () => {
+    await auth(http().post(`/conversations/${convId}/reply`)).send({ text: 'Siap kak, saya kirim detailnya', idempotencyKey: 'abc-12345' }).expect(201);
+    await until(() => sent().length === 3);
+    expect(sent()[2].text).toBe('Siap kak, saya kirim detailnya');
+    const detail = (await auth(http().get(`/conversations/${convId}`)).expect(200)).body;
+    expect(detail.conversation.state).toBe('HUMAN_ACTIVE');
+    expect(detail.messages.map((m: { source: string }) => m.source)).toEqual(['CUSTOMER', 'AI', 'HUMAN_APP', 'CUSTOMER', 'AI', 'HUMAN_DASHBOARD']);
+    await auth(http().post(`/conversations/${convId}/close`)).expect(201);
+    await auth(http().post(`/conversations/${convId}/takeover`)).expect(409);
+  });
+
+  it('health and admin status', async () => {
+    expect((await http().get('/health').expect(200)).body.status).toBe('ok');
+    const st = (await auth(http().get('/admin/status')).expect(200)).body;
+    expect(st.webhooks.bad_signatures_24h).toBe(1);
+  });
+});

@@ -34,7 +34,7 @@ export class AiReplyService {
       if (!conv) return { skip: 'not found' };
       if (conv.state !== ConversationState.AI_ACTIVE) return { skip: `state ${conv.state}` };
       const lastCustomer = (await c.query(
-        `SELECT id, body, created_at FROM messages WHERE conversation_id = $1 AND source = 'CUSTOMER' ORDER BY provider_timestamp DESC NULLS LAST, created_at DESC LIMIT 1`,
+        `SELECT id, body, created_at FROM messages WHERE conversation_id = $1 AND source = 'CUSTOMER' ORDER BY created_at DESC LIMIT 1`,
         [conversationId],
       )).rows[0];
       if (!lastCustomer) return { skip: 'no customer message' };

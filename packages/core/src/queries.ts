@@ -27,7 +27,7 @@ export class DashboardQueries {
     if (!conv) return null;
     const messages = (await this.pool.query(
       `SELECT id, direction, source, body, type, media, status, provider_message_id, created_at, provider_timestamp
-       FROM messages WHERE conversation_id = $1 ORDER BY COALESCE(provider_timestamp, created_at), created_at LIMIT 500`,
+       FROM messages WHERE conversation_id = $1 ORDER BY CASE WHEN source = 'HISTORY' THEN provider_timestamp ELSE created_at END, created_at LIMIT 500`,
       [id],
     )).rows;
     const events = (await this.pool.query(`SELECT type, from_state, to_state, state_version, actor_type, actor_id, payload, created_at FROM conversation_events WHERE conversation_id = $1 ORDER BY id DESC LIMIT 50`, [id])).rows;
