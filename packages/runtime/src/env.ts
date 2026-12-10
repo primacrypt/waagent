@@ -1,0 +1,31 @@
+import { z } from 'zod';
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  DATABASE_URL: z.string().url(),
+  REDIS_URL: z.string().default('redis://localhost:6379'),
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
+  CREDENTIALS_KEY: z.string().length(64, 'CREDENTIALS_KEY must be 32 bytes hex').optional(),
+  WHATSAPP_PROVIDER: z.enum(['mock', '360dialog', 'cloud_api']).default('mock'),
+  WA_PHONE_NUMBER_ID: z.string().default('MOCK-PNID'),
+  WA_APP_SECRET: z.string().optional(), // Meta app secret, for X-Hub-Signature-256
+  WA_VERIFY_TOKEN: z.string().optional(), // Meta webhook verification (hub.verify_token)
+  D360_WEBHOOK_TOKEN: z.string().optional(), // secret path token for 360dialog webhooks
+  AI_DEBOUNCE_MS: z.coerce.number().int().min(0).default(5000),
+  CORS_ORIGIN: z.string().default('http://localhost:3000'),
+  PORT: z.coerce.number().default(4000),
+});
+
+export type Env = z.infer<typeof schema>;
+
+export function loadEnv(src = process.env): Env {
+  const r = schema.safeParse(src);
+  if (!r.success) {
+    throw new Error('Invalid environment:\n' + r.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n'));
+  }
+  if (r.data.NODE_ENV === 'production' && r.data.WHATSAPP_PROVIDER !== 'mock') {
+    if (r.data.WHATSAPP_PROVIDER === 'cloud_api' && !r.data.WA_APP_SECRET) throw new Error('WA_APP_SECRET required in production');
+    if (r.data.WHATSAPP_PROVIDER === '360dialog' && !r.data.D360_WEBHOOK_TOKEN) throw new Error('D360_WEBHOOK_TOKEN required in production');
+  }
+  return r.data;
+}

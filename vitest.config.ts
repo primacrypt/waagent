@@ -10,6 +10,7 @@ export default defineConfig({
       '@nusa/whatsapp': pkg('whatsapp'),
       '@nusa/ai': pkg('ai'),
       '@nusa/core': pkg('core'),
+      '@nusa/runtime': pkg('runtime'),
     },
   },
   test: {
