@@ -97,6 +97,12 @@ export class BusinessesController {
     return this.app.style.listExamples(id, status);
   }
 
+  @Get(':id/style/profiles')
+  async profiles(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    assertRole(user, id, 'viewer');
+    return this.app.style.listProfiles(id);
+  }
+
   @Post(':id/style/examples/:exampleId/review')
   async review(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('exampleId', ParseUUIDPipe) exampleId: string, @Body() body: unknown) {
     assertRole(user, id, 'owner');

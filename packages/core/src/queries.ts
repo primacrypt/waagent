@@ -1,4 +1,4 @@
-import { Pool } from '@nusa/db';
+import { Pool, withTx } from '@nusa/db';
 
 /** Read models for the dashboard. */
 export class DashboardQueries {
@@ -31,7 +31,22 @@ export class DashboardQueries {
       [id],
     )).rows;
     const events = (await this.pool.query(`SELECT type, from_state, to_state, state_version, actor_type, actor_id, payload, created_at FROM conversation_events WHERE conversation_id = $1 ORDER BY id DESC LIMIT 50`, [id])).rows;
-    return { conversation: conv, messages, events };
+    // Latest AI run with the knowledge it used (shown as "knowledge references" in the dashboard).
+    const lastAiRun = await withTx(this.pool, async (c) => {
+      const run = (await c.query(
+        `SELECT id, decision, model, latency_ms, created_at, knowledge_chunk_ids, error FROM ai_runs WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 1`,
+        [id],
+      )).rows[0];
+      if (!run) return null;
+      const refs = run.knowledge_chunk_ids.length
+        ? (await c.query(
+            `SELECT k.id, d.title, left(k.content, 240) AS excerpt FROM knowledge_chunks k JOIN knowledge_documents d ON d.id = k.document_id WHERE k.id = ANY($1) AND k.business_id = $2`,
+            [run.knowledge_chunk_ids, conv.active_business_id],
+          )).rows
+        : [];
+      return { id: run.id, decision: run.decision, model: run.model, latencyMs: run.latency_ms, createdAt: run.created_at, error: run.error, references: refs };
+    }, { businessIds: conv.active_business_id ? [conv.active_business_id] : [] });
+    return { conversation: conv, messages, events, lastAiRun };
   }
 
   async stats() {

@@ -16,7 +16,7 @@ Platform AI customer service WhatsApp untuk beberapa bisnis dalam satu nomor, me
 | AI orchestrator + guardrail (harga tidak boleh dikarang, eskalasi, jendela 24 jam) | Selesai |
 | API NestJS: login + MFA (TOTP), RBAC per bisnis, audit log, Socket.IO | Selesai |
 | Docker Compose, Nginx, backup + uji restore, CI | Selesai (image belum di-build di VPS) |
-| Dashboard Next.js (inbox 3 kolom, mobile) | Belum |
+| Dashboard Next.js: inbox 3 kolom (mobile-first), kontrol takeover/resume, Training Studio | Selesai |
 | Worker Python untuk PDF/DOCX/XLSX | Belum (sementara: CSV, FAQ, teks) |
 | Ringkasan percakapan otomatis, analytics | Belum |
 
@@ -24,6 +24,7 @@ Platform AI customer service WhatsApp untuk beberapa bisnis dalam satu nomor, me
 
 ```
 apps/api        NestJS: REST, webhook, Socket.IO
+apps/web        Next.js dashboard (inbox, Training Studio)
 apps/worker     BullMQ: webhook, ai-reply (debounce), outbound (20 msg/s cap)
 packages/domain state machine + outbound guard (tanpa I/O)
 packages/db     migrasi SQL, pool, helper transaksi + RLS
@@ -57,6 +58,7 @@ DATABASE_OWNER_URL=... node packages/db/dist/migrate-cli.js
 SEED_ADMIN_EMAIL=you@example.com SEED_ADMIN_PASSWORD='min-12-karakter' node apps/api/dist/seed.js
 node apps/api/dist/main.js &     # :4000
 node apps/worker/dist/main.js &
+cd apps/web && NEXT_PUBLIC_SOCKET_URL=http://localhost:4000 pnpm build && pnpm start   # :3000
 ```
 
 Uji tanpa HP (mode mock): login, lalu

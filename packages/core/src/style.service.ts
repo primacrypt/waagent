@@ -50,6 +50,11 @@ export class StyleService {
     }, { businessIds: [businessId] });
   }
 
+  async listProfiles(businessId: string) {
+    return withTx(this.pool, async (c) =>
+      (await c.query(`SELECT id, version, guide, status, created_at FROM style_profiles WHERE business_id = $1 ORDER BY version DESC LIMIT 20`, [businessId])).rows, { businessIds: [businessId] });
+  }
+
   async listExamples(businessId: string, status?: string) {
     return withTx(this.pool, async (c) =>
       (await c.query(

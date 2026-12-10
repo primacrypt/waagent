@@ -69,6 +69,15 @@ services:
     depends_on: *after-migrate
     deploy: { resources: { limits: { cpus: "0.75", memory: 768m } } }
 
+  nusa-frontend:
+    image: nusa-web:${NUSA_VERSION:-local}
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile.web }
+    container_name: nusa-frontend
+    restart: unless-stopped
+    environment: { API_INTERNAL_URL: "http://nusa-api:4000" }
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+    deploy: { resources: { limits: { cpus: "0.5", memory: 384m } } }
+
   nusa-nginx:
     image: nginx:1.27-alpine
     container_name: nusa-nginx
@@ -77,7 +86,7 @@ services:
     volumes:
       - ../nginx/nusa.conf:/etc/nginx/conf.d/default.conf:ro
       - ${TLS_CERT_DIR:-/etc/letsencrypt}:/etc/letsencrypt:ro
-    depends_on: [nusa-api]
+    depends_on: [nusa-api, nusa-frontend]
     deploy: { resources: { limits: { cpus: "0.25", memory: 128m } } }
 
 volumes:

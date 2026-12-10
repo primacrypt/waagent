@@ -3,3 +3,6 @@ dist
 .env
 *.log
 coverage
+.next
+*.tsbuildinfo
+dump.rdb
