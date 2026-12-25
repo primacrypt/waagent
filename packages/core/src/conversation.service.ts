@@ -306,6 +306,7 @@ export class ConversationService {
         stateVersion: conv.state_version,
         expectedStateVersion: null,
         lastCustomerMessageAt: conv.last_customer_message_at,
+        windowApplies: this.hooks.customerServiceWindow?.() ?? true,
         now: new Date(),
       });
       if (!g.ok) throw new ConflictError(g.detail, g.code);
@@ -338,6 +339,7 @@ export class ConversationService {
         stateVersion: conv.state_version,
         expectedStateVersion: p.expectedStateVersion,
         lastCustomerMessageAt: conv.last_customer_message_at,
+        windowApplies: this.hooks.customerServiceWindow?.() ?? true,
         aiInputLastMessageAt: p.aiInputLastMessageAt,
         now: new Date(),
       });

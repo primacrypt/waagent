@@ -117,6 +117,48 @@ export class Dialog360Provider extends CloudShapedProvider {
   }
 }
 
+/**
+ * Mode scan QR: pesan dikirim lewat layanan wa-gateway (Baileys, terhubung seperti WhatsApp Web).
+ * Tidak resmi dari Meta; tidak ada template dan tidak ada jendela 24 jam.
+ */
+export class QrGatewayProvider implements WhatsAppProvider {
+  readonly name = 'qr' as const;
+  readonly customerServiceWindow = false;
+  constructor(private readonly cfg: { baseUrl: string; token: string }, private readonly opts: HttpProviderOptions = {}) {}
+
+  async sendText(i: SendTextInput): Promise<SendResult> {
+    const f = this.opts.fetchImpl ?? fetch;
+    let res: Response;
+    try {
+      res = await f(`${this.cfg.baseUrl.replace(/\/$/, '')}/send`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${this.cfg.token}` },
+        body: JSON.stringify({ to: i.to, text: i.text, replyTo: i.replyToProviderId }),
+        signal: AbortSignal.timeout(this.opts.timeoutMs ?? 20000),
+      });
+    } catch (e) {
+      const err = e as Error & { cause?: { code?: string } };
+      // Gateway tidak bisa dihubungi sama sekali: pesan pasti belum terkirim, aman dicoba lagi.
+      if (err.cause?.code === 'ECONNREFUSED' || err.cause?.code === 'ENOTFOUND' || err.cause?.code === 'EAI_AGAIN') {
+        throw new DeliveryRejectedError(`wa-gateway tidak bisa dihubungi: ${err.cause.code}`, 503, true);
+      }
+      throw new DeliveryUnknownError(`send outcome unknown: ${err.message}`);
+    }
+    const text = await res.text();
+    if (!res.ok) {
+      const retryable = res.status === 503 || res.status === 429 || res.status >= 500;
+      throw new DeliveryRejectedError(`wa-gateway ${res.status}: ${text.slice(0, 300)}`, res.status, retryable);
+    }
+    const id = (JSON.parse(text) as { id?: string }).id;
+    if (!id) throw new DeliveryUnknownError(`no message id from wa-gateway: ${text.slice(0, 200)}`);
+    return { providerMessageId: id };
+  }
+
+  async sendTemplate(): Promise<SendResult> {
+    throw new DeliveryRejectedError('Template WhatsApp tidak tersedia di mode scan QR', 400, false);
+  }
+}
+
 /** In-memory provider for development and tests. */
 export class MockProvider implements WhatsAppProvider {
   readonly name = 'mock' as const;
@@ -161,6 +203,9 @@ export function providerFromEnv(env = process.env): WhatsAppProvider {
     case 'cloud_api':
       if (!env.WA_PHONE_NUMBER_ID || !env.WA_ACCESS_TOKEN) throw new Error('WA_PHONE_NUMBER_ID / WA_ACCESS_TOKEN not set');
       return new CloudApiProvider({ phoneNumberId: env.WA_PHONE_NUMBER_ID, accessToken: env.WA_ACCESS_TOKEN, graphVersion: env.WA_GRAPH_VERSION });
+    case 'qr':
+      if (!env.QR_GATEWAY_TOKEN) throw new Error('QR_GATEWAY_TOKEN not set');
+      return new QrGatewayProvider({ baseUrl: env.QR_GATEWAY_URL || 'http://ordexhaust-wa-gateway:4200', token: env.QR_GATEWAY_TOKEN });
     case 'mock':
       return new MockProvider();
     default:

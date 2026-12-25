@@ -12,6 +12,7 @@ import { ConversationsController } from './modules/conversations.controller';
 import { SettingsController } from './modules/settings.controller';
 import { SystemController } from './modules/system.controller';
 import { WebhookController } from './modules/webhook.controller';
+import { WhatsAppController } from './modules/whatsapp.controller';
 import { CONTAINER } from './tokens';
 
 /** Maps core domain errors to HTTP status codes. */
@@ -29,7 +30,7 @@ class ErrorFilter implements ExceptionFilter {
 
 @Module({
   imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }])],
-  controllers: [AuthController, WebhookController, ConversationsController, BusinessesController, SystemController, SettingsController],
+  controllers: [AuthController, WebhookController, ConversationsController, BusinessesController, SystemController, SettingsController, WhatsAppController],
   providers: [
     {
       provide: CONTAINER,

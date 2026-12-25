@@ -12,6 +12,8 @@ export interface OutboundCheckInput {
   aiInputLastMessageAt?: Date | null;
   now: Date;
   isTemplate?: boolean;
+  /** false = provider tanpa jendela 24 jam (mode scan QR). Default true. */
+  windowApplies?: boolean;
 }
 
 export type OutboundDecision =
@@ -25,7 +27,7 @@ export type OutboundDecision =
 export function checkOutbound(i: OutboundCheckInput): OutboundDecision {
   const inWindow =
     i.lastCustomerMessageAt !== null && i.now.getTime() - i.lastCustomerMessageAt.getTime() <= CUSTOMER_SERVICE_WINDOW_MS;
-  if (!inWindow && !i.isTemplate) {
+  if (!inWindow && !i.isTemplate && i.windowApplies !== false) {
     return { ok: false, code: 'OUTSIDE_WINDOW', detail: 'free-form messages need a customer message within 24h' };
   }
   if (i.origin === 'HUMAN_DASHBOARD') return { ok: true };

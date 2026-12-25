@@ -1,10 +1,9 @@
 import { createPool, Pool } from '@ordexhaust/db';
-import { providerFromEnv, WhatsAppProvider } from '@ordexhaust/whatsapp';
 import { AiReplyService, ConversationService, DashboardQueries, EmbeddingIndexService, KnowledgeService, OutboundService, StyleService } from '@ordexhaust/core';
 import type IORedis from 'ioredis';
 import { Env } from './env';
 import { Queues, queueHooks, redisConnection } from './queues';
-import { DynamicEmbeddingProvider, DynamicLlmProvider, SettingsStore } from './settings';
+import { DynamicEmbeddingProvider, DynamicLlmProvider, DynamicWhatsAppProvider, SettingsStore } from './settings';
 
 /** Wires every service once; shared by the API and the workers. */
 export interface Container {
@@ -12,7 +11,8 @@ export interface Container {
   pool: Pool;
   redis: IORedis;
   queues: Queues;
-  provider: WhatsAppProvider;
+  /** Mengikuti pengaturan WhatsApp di dashboard (di atas .env). */
+  provider: DynamicWhatsAppProvider;
   conversations: ConversationService;
   outbound: OutboundService;
   knowledge: KnowledgeService;
@@ -31,9 +31,9 @@ export function buildContainer(env: Env): Container {
   const pool = createPool(env.DATABASE_URL);
   const redis = redisConnection(env.REDIS_URL);
   const queues = new Queues(redis);
-  const hooks = queueHooks(queues, redis, env.AI_DEBOUNCE_MS);
-  const provider = providerFromEnv(process.env);
   const settings = new SettingsStore(pool, env.CREDENTIALS_KEY);
+  const provider = new DynamicWhatsAppProvider(settings);
+  const hooks = { ...queueHooks(queues, redis, env.AI_DEBOUNCE_MS), customerServiceWindow: () => provider.customerServiceWindow };
   const ready = settings.refresh();
   const llm = new DynamicLlmProvider(settings);
   const embeddings = new DynamicEmbeddingProvider(settings);

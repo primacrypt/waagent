@@ -69,6 +69,19 @@ services:
     depends_on: *after-migrate
     deploy: { resources: { limits: { cpus: "0.75", memory: 768m } } }
 
+  # Mode scan QR. Hanya di jaringan internal; menyimpan sesi WhatsApp di volume wagateway.
+  ordexhaust-wa-gateway:
+    image: ordexhaust-wa-gateway:${ORDEXHAUST_VERSION:-local}
+    build: { context: ../.., dockerfile: infra/docker/Dockerfile.gateway }
+    container_name: ordexhaust-wa-gateway
+    restart: unless-stopped
+    environment:
+      QR_GATEWAY_TOKEN: ${QR_GATEWAY_TOKEN:-}
+      API_INTERNAL_URL: "http://ordexhaust-api:4000"
+    volumes: [wagateway:/data]
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+    deploy: { resources: { limits: { cpus: "0.5", memory: 384m } } }
+
   ordexhaust-frontend:
     image: ordexhaust-web:${ORDEXHAUST_VERSION:-local}
     build: { context: ../.., dockerfile: infra/docker/Dockerfile.web }
@@ -92,3 +105,4 @@ services:
 volumes:
   pgdata:
   redisdata:
+  wagateway:

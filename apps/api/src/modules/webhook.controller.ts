@@ -2,6 +2,7 @@ import { Body, Controller, ForbiddenException, Get, Headers, HttpCode, Inject, P
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { verifyMetaSignature, verifySharedToken } from '@ordexhaust/whatsapp';
+import { EVENTS_CHANNEL } from '@ordexhaust/runtime';
 import type { Container } from '@ordexhaust/runtime';
 import { Public } from '../auth/auth';
 import { CONTAINER } from '../tokens';
@@ -23,19 +24,49 @@ export class WebhookController {
     return { ok: true };
   }
 
-  /** Meta webhook verification handshake. */
+  /** Meta webhook verification handshake. Token dari dashboard > WhatsApp (atau .env). */
   @Get('whatsapp')
-  verify(@Query('hub.mode') mode: string, @Query('hub.verify_token') token: string, @Query('hub.challenge') challenge: string) {
-    if (mode === 'subscribe' && this.app.env.WA_VERIFY_TOKEN && verifySharedToken(token, this.app.env.WA_VERIFY_TOKEN)) return challenge;
+  async verify(@Query('hub.mode') mode: string, @Query('hub.verify_token') token: string, @Query('hub.challenge') challenge: string) {
+    const expected = (await this.app.settings.ensureFresh()).WA_VERIFY_TOKEN;
+    if (mode === 'subscribe' && expected && verifySharedToken(token, expected)) return challenge;
     throw new ForbiddenException();
   }
 
-  /** Direct Meta Cloud API webhooks (X-Hub-Signature-256). */
+  /** Direct Meta Cloud API webhooks (X-Hub-Signature-256), termasuk nomor coexistence. */
   @Post('whatsapp')
   @HttpCode(200)
-  meta(@Req() req: Request & { rawBody?: Buffer }, @Headers('x-hub-signature-256') sig: string | undefined, @Body() body: unknown) {
-    const ok = Boolean(req.rawBody && this.app.env.WA_APP_SECRET && verifyMetaSignature(req.rawBody, sig, this.app.env.WA_APP_SECRET));
+  async meta(@Req() req: Request & { rawBody?: Buffer }, @Headers('x-hub-signature-256') sig: string | undefined, @Body() body: unknown) {
+    const secret = (await this.app.settings.ensureFresh()).WA_APP_SECRET;
+    const ok = Boolean(req.rawBody && secret && verifyMetaSignature(req.rawBody, sig, secret));
     return this.accept('cloud_api', ok, body);
+  }
+
+  /**
+   * Dari layanan wa-gateway (mode scan QR), lewat jaringan internal Docker. Pesan berbentuk webhook
+   * Cloud API diproses seperti biasa; event koneksi memperbarui akun 'qr'.
+   */
+  @Post('qr')
+  @HttpCode(200)
+  async qr(@Headers('authorization') authz: string | undefined, @Body() body: { object?: string; event?: string; status?: string; me?: string | null; entry?: Array<{ changes?: Array<{ value?: { metadata?: { display_phone_number?: string } } }> }> }) {
+    const token = this.app.env.QR_GATEWAY_TOKEN;
+    const ok = Boolean(token && authz && verifySharedToken(authz.replace(/^Bearer /, ''), token));
+    if (!ok) throw new ForbiddenException('invalid token');
+    if (body?.object === 'qr_gateway') {
+      const active = body.status === 'open';
+      await this.upsertQrAccount(body.me ?? null, active ? 'active' : 'disconnected');
+      if (!active) await this.app.redis.publish(EVENTS_CHANNEL, JSON.stringify({ type: 'account.alert', event: 'QR_LOGGED_OUT' })).catch(() => undefined);
+      return { ok: true };
+    }
+    await this.upsertQrAccount(body?.entry?.[0]?.changes?.[0]?.value?.metadata?.display_phone_number || null, 'active');
+    return this.accept('qr', true, body);
+  }
+
+  private upsertQrAccount(displayPhone: string | null, status: string) {
+    return this.app.pool.query(
+      `INSERT INTO whatsapp_accounts (provider, phone_number_id, display_phone, status, coexistence) VALUES ('qr','qr',$1,$2,true)
+       ON CONFLICT (phone_number_id) DO UPDATE SET display_phone = COALESCE(EXCLUDED.display_phone, whatsapp_accounts.display_phone), status = EXCLUDED.status`,
+      [displayPhone, status],
+    );
   }
 
   /**
@@ -44,8 +75,9 @@ export class WebhookController {
    */
   @Post('bsp/:token')
   @HttpCode(200)
-  bsp(@Param('token') token: string, @Body() body: unknown) {
-    const ok = Boolean(this.app.env.WA_WEBHOOK_TOKEN && verifySharedToken(token, this.app.env.WA_WEBHOOK_TOKEN));
-    return this.accept(this.app.env.WHATSAPP_PROVIDER, ok, body);
+  async bsp(@Param('token') token: string, @Body() body: unknown) {
+    const env = await this.app.settings.ensureFresh();
+    const ok = Boolean(env.WA_WEBHOOK_TOKEN && verifySharedToken(token, env.WA_WEBHOOK_TOKEN));
+    return this.accept(env.WHATSAPP_PROVIDER || 'bsp', ok, body);
   }
 }

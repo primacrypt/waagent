@@ -11,6 +11,7 @@ Platform AI customer service WhatsApp untuk beberapa bisnis dalam satu nomor, me
 | Adapter WhatsApp: BSP generik (kompatibel Cloud API), Meta Cloud API langsung, preset 360dialog, mock | Selesai (mock teruji, belum diuji ke nomor asli karena BSP belum dipilih) |
 | AI: Anthropic Claude (structured output, prompt caching, fallback saat refusal); embedding OpenAI atau Voyage AI, bisa diganti + index ulang | Selesai (request diuji dengan mock HTTP) |
 | Webhook: pesan masuk, `smb_message_echoes`, status, history, kontak, `account_update` | Selesai |
+| Sambung WhatsApp dari dashboard: scan QR (wa-gateway), coexistence (Embedded Signup), Cloud API/BSP manual. Lihat [docs/whatsapp.md](docs/whatsapp.md) | Selesai |
 | Takeover (HP dan dashboard), Resume, Resume & Continue, Pause, Close | Selesai, teruji |
 | Knowledge base: upload PDF, Word (.docx), Excel (.xlsx), CSV, FAQ, teks; versi, publish, rollback, pencarian semantik | Selesai |
 | Gaya komunikasi dari export chat WhatsApp (.txt), dengan persetujuan manual | Selesai |

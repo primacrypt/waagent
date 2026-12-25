@@ -6,6 +6,8 @@ export interface CoreHooks {
   cancelAiReply?(conversationId: string): Promise<void>;
   scheduleOutbound?(outboundId: string, delayMs?: number): Promise<void>;
   publish?(event: CoreEvent): Promise<void>;
+  /** Apakah jendela layanan 24 jam WhatsApp berlaku untuk provider yang aktif (false untuk mode scan QR). */
+  customerServiceWindow?(): boolean;
 }
 
 export type CoreEvent =

@@ -36,6 +36,7 @@ export class OutboundService {
         aiInputLastMessageAt: o.ai_input_last_message_at,
         now: new Date(),
         isTemplate: o.payload.type === 'template',
+        windowApplies: this.hooks.customerServiceWindow?.() ?? true,
       });
       if (!g.ok) {
         await c.query(`UPDATE outbound_messages SET status = 'blocked', block_reason = $2, updated_at = now() WHERE id = $1`, [o.id, g.code]);

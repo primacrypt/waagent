@@ -17,6 +17,9 @@ export function TopBar({ stats }: { stats?: Stats | null }) {
         <Link href="/studio" className={path.startsWith('/studio') ? 'active' : ''}>
           Training
         </Link>
+        <Link href="/whatsapp" className={path.startsWith('/whatsapp') ? 'active' : ''}>
+          WhatsApp
+        </Link>
         <Link href="/settings" className={path.startsWith('/settings') ? 'active' : ''}>
           Pengaturan
         </Link>

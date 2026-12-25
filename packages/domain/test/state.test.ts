@@ -43,6 +43,8 @@ describe('outbound guard', () => {
       ok: false,
       code: 'OUTSIDE_WINDOW',
     }));
+  it('no 24h window when the provider has none (scan QR mode)', () =>
+    expect(checkOutbound({ ...base, lastCustomerMessageAt: new Date('2026-12-09T09:00:00Z'), windowApplies: false }).ok).toBe(true));
   it('human dashboard replies ignore AI state but respect the window', () => {
     expect(checkOutbound({ ...base, origin: 'HUMAN_DASHBOARD', state: S.HUMAN_ACTIVE, expectedStateVersion: null }).ok).toBe(true);
   });

@@ -27,6 +27,7 @@ set_var DATABASE_URL "postgres://ordexhaust_app:$APP_PW@postgres:5432/ordexhaust
 set_var JWT_SECRET "$(openssl rand -hex 32)"
 set_var CREDENTIALS_KEY "$(openssl rand -hex 32)"
 set_var WA_WEBHOOK_TOKEN "$(openssl rand -hex 24)"
+set_var QR_GATEWAY_TOKEN "$(openssl rand -hex 24)"
 set_var CORS_ORIGIN "https://$DOMAIN"
 set_var SEED_ADMIN_EMAIL "$ADMIN_EMAIL"
 set_var SEED_ADMIN_PASSWORD "$ADMIN_PW"

@@ -9,7 +9,9 @@ import IORedis from 'ioredis';
 import type { Worker } from 'bullmq';
 import type { MockProvider } from '@ordexhaust/whatsapp';
 import type { Container } from '@ordexhaust/runtime';
+import { createServer } from 'http';
 import { resetDb } from '../../../packages/core/test/helpers';
+import { toWebhook } from '../../wa-gateway/src/map';
 
 const REDIS_URL = 'redis://localhost:6379/15';
 Object.assign(process.env, {
@@ -22,6 +24,8 @@ Object.assign(process.env, {
   WA_PHONE_NUMBER_ID: 'MOCK-PNID',
   WA_WEBHOOK_TOKEN: 'bsp-secret-token-0123456789abcdef',
   AI_DEBOUNCE_MS: '200',
+  QR_GATEWAY_TOKEN: 'qr-gateway-token-0123456789abcdef',
+  QR_GATEWAY_URL: 'http://127.0.0.1:47299',
 });
 
 let app: INestApplication;
@@ -38,7 +42,7 @@ const until = async (fn: () => Promise<boolean> | boolean, ms = 8000) => {
   }
   throw new Error('timeout waiting for condition');
 };
-const sent = () => (c.provider as MockProvider).sent;
+const sent = () => (c.provider.current as MockProvider).sent;
 
 beforeAll(async () => {
   await resetDb();
@@ -183,5 +187,72 @@ describe('API end to end (real Postgres + Redis + BullMQ workers, mock WhatsApp)
     expect((await auth(http().get('/admin/embeddings')).expect(200)).body.current).toMatch(/^local-hash:/);
     expect((await auth(http().post('/admin/settings/test')).send({ key: 'VOYAGE_API_KEY' }).expect(201)).body).toEqual({ ok: false, message: 'Key belum diisi.' });
   });
-});
 
+  it('whatsapp settings: owner only, incomplete config refused, Cloud API config activates and creates the account', async () => {
+    const viewerToken = (await http().post('/auth/login').send({ email: 'viewer@ordexhaust.test', password: 'viewer password 1' })).body.token;
+    await http().get('/admin/whatsapp').set('authorization', `Bearer ${viewerToken}`).expect(403);
+    const g = (await auth(http().get('/admin/whatsapp')).expect(200)).body;
+    expect(g.mode).toBe('mock');
+    expect(g.qr.state).toBe('unavailable'); // fake gateway not started yet
+    expect((await auth(http().put('/admin/whatsapp/mode')).send({ mode: 'cloud_api' }).expect(400)).body.message).toMatch(/belum lengkap/);
+    await auth(http().put('/admin/whatsapp/config')).send({ ANTHROPIC_API_KEY: 'x' }).expect(400); // not a WhatsApp key
+    const cfg = (await auth(http().put('/admin/whatsapp/config')).send({ WA_PHONE_NUMBER_ID: '1065403522', WA_ACCESS_TOKEN: 'EAAJB-secret-token-9876' }).expect(200)).body;
+    expect(JSON.stringify(cfg)).not.toContain('EAAJB-secret');
+    const m = (await auth(http().put('/admin/whatsapp/mode')).send({ mode: 'cloud_api' }).expect(200)).body;
+    expect(m.warnings.join(' ')).toMatch(/App Secret/);
+    expect(c.provider.name).toBe('cloud_api');
+    expect((await c.pool.query(`SELECT provider, status FROM whatsapp_accounts WHERE phone_number_id = '1065403522'`)).rows[0]).toEqual({ provider: 'cloud_api', status: 'active' });
+    const tok = (await auth(http().post('/admin/whatsapp/generate-token')).send({ key: 'WA_VERIFY_TOKEN' }).expect(201)).body;
+    const verify = tok.settings.find((x: { key: string }) => x.key === 'WA_VERIFY_TOKEN').display as string;
+    expect(verify).toMatch(/^[0-9a-f]{48}$/);
+    expect((await http().get('/webhooks/whatsapp').query({ 'hub.mode': 'subscribe', 'hub.verify_token': verify, 'hub.challenge': 'ch4' }).expect(200)).text).toBe('ch4');
+    await auth(http().put('/admin/whatsapp/mode')).send({ mode: 'mock' }).expect(200);
+    await auth(http().put('/admin/whatsapp/config')).send({ WA_PHONE_NUMBER_ID: null, WA_ACCESS_TOKEN: null, WA_VERIFY_TOKEN: null }).expect(200);
+  });
+
+  it('scan QR mode: gateway events flow in, AI replies go out through the gateway, no 24h window, phone echo takes over', async () => {
+    const gwSends: Array<{ to: string; text: string }> = [];
+    const gw = createServer((req, res) => {
+      if (req.headers.authorization !== 'Bearer qr-gateway-token-0123456789abcdef') return res.writeHead(401).end('{}');
+      let body = '';
+      req.on('data', (d) => (body += d));
+      req.on('end', () => {
+        res.setHeader('content-type', 'application/json');
+        if (req.url === '/send') {
+          gwSends.push(JSON.parse(body));
+          return res.end(JSON.stringify({ id: `QROUT${gwSends.length}` }));
+        }
+        res.end(JSON.stringify({ state: 'open', me: '62899000', qr: null, lastError: null }));
+      });
+    });
+    await new Promise<void>((r) => gw.listen(47299, '127.0.0.1', () => r()));
+    try {
+      expect((await auth(http().get('/admin/whatsapp')).expect(200)).body.qr).toMatchObject({ state: 'open', me: '62899000' });
+      await auth(http().put('/admin/whatsapp/mode')).send({ mode: 'qr' }).expect(200);
+      expect(c.provider.customerServiceWindow).toBe(false);
+
+      const msg = (id: string, text: string, fromMe = false) =>
+        toWebhook({ key: { id, remoteJid: '628222333@s.whatsapp.net', fromMe }, message: { conversation: text }, messageTimestamp: Math.floor(Date.now() / 1000), pushName: 'Sari' }, '62899000')!.payload;
+      await http().post('/webhooks/qr').send(msg('QRIN0', 'x')).expect(403);
+      await http().post('/webhooks/qr').set('authorization', 'Bearer qr-gateway-token-0123456789abcdef').send({ object: 'qr_gateway', event: 'connection', status: 'open', me: '62899000' }).expect(200);
+      expect((await c.pool.query(`SELECT display_phone, status FROM whatsapp_accounts WHERE phone_number_id = 'qr'`)).rows[0]).toEqual({ display_phone: '62899000', status: 'active' });
+
+      await http().post('/webhooks/qr').set('authorization', 'Bearer qr-gateway-token-0123456789abcdef').send(msg('QRIN1', 'gamis hitam masih ada?')).expect(200);
+      await until(() => gwSends.length === 1);
+      expect(gwSends[0].to).toBe('628222333');
+      const conv = (await c.pool.query(`SELECT cv.id FROM conversations cv JOIN customers cu ON cu.id = cv.customer_id WHERE cu.wa_id = '628222333'`)).rows[0];
+
+      // Customer wrote 3 days ago: Cloud API would refuse free text, QR mode does not.
+      await c.pool.query(`UPDATE conversations SET last_customer_message_at = now() - interval '3 days' WHERE id = $1`, [conv.id]);
+      await auth(http().post(`/conversations/${conv.id}/reply`)).send({ text: 'Halo kak, masih ada ya', idempotencyKey: 'qr-late-1' }).expect(201);
+      await until(() => gwSends.length === 2);
+
+      await auth(http().post(`/conversations/${conv.id}/resume`)).send({}).expect(201);
+      await http().post('/webhooks/qr').set('authorization', 'Bearer qr-gateway-token-0123456789abcdef').send(msg('QRECHO1', 'saya bantu langsung ya kak', true)).expect(200);
+      await until(async () => (await c.pool.query(`SELECT state FROM conversations WHERE id = $1`, [conv.id])).rows[0].state === 'HUMAN_ACTIVE');
+    } finally {
+      await auth(http().put('/admin/whatsapp/mode')).send({ mode: 'mock' });
+      await new Promise((r) => gw.close(r));
+    }
+  });
+});

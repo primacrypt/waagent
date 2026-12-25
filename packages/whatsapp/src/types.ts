@@ -31,8 +31,12 @@ export class DeliveryRejectedError extends Error {
   }
 }
 
+export type ProviderName = 'cloud_api' | 'bsp' | '360dialog' | 'qr' | 'mock';
+
 export interface WhatsAppProvider {
-  readonly name: 'cloud_api' | 'bsp' | '360dialog' | 'mock';
+  readonly name: ProviderName;
+  /** false bila provider tidak punya jendela layanan 24 jam (mode scan QR). Tidak diisi = true. */
+  readonly customerServiceWindow?: boolean;
   sendText(input: SendTextInput): Promise<SendResult>;
   sendTemplate(input: SendTemplateInput): Promise<SendResult>;
   markRead?(providerMessageId: string): Promise<void>;
