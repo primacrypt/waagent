@@ -1,6 +1,8 @@
 'use client';
 
 const TOKEN_KEY = 'ordexhaust.token';
+/** Subhalaman tempat dashboard dipasang (mis. /wa); kosong = root. */
+export const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
 
 export const getToken = () => (typeof window === 'undefined' ? null : localStorage.getItem(TOKEN_KEY));
 export const setToken = (t: string | null) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY));
@@ -13,7 +15,7 @@ export class ApiError extends Error {
 
 export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const token = getToken();
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(`${BASE_PATH}/api${path}`, {
     method: init.method ?? (init.body ? 'POST' : 'GET'),
     headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: init.body ? JSON.stringify(init.body) : undefined,
@@ -22,7 +24,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   const json = text ? JSON.parse(text) : null;
   if (res.status === 401 && path !== '/auth/login') {
     setToken(null);
-    if (typeof window !== 'undefined') window.location.href = '/login';
+    if (typeof window !== 'undefined') window.location.href = `${BASE_PATH}/login`;
   }
   if (!res.ok) {
     const msg = Array.isArray(json?.message) ? json.message.join(', ') : json?.message ?? res.statusText;
