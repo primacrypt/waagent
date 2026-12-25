@@ -145,6 +145,13 @@ table.t th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
 .example .actions { display: flex; gap: 8px; }
 .ok-msg { color: var(--brand); font-size: 13.5px; }
 
+/* ---------- akun / pengaturan ---------- */
+.panel.narrow { max-width: 680px; width: 100%; justify-self: center; }
+.row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.muted { color: var(--muted); }
+.topbar nav { overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.topbar nav a { white-space: nowrap; }
+
 /* ---------- tablet ---------- */
 @media (max-width: 1200px) {
   .inbox { grid-template-columns: 300px 1fr; }
@@ -157,6 +164,8 @@ table.t th { color: var(--muted); font-weight: 600; font-size: 12.5px; }
 /* ---------- phone ---------- */
 @media (max-width: 760px) {
   .topbar { padding: 0 10px; gap: 8px; }
+  .topbar .logo { display: none; }
+  .topbar nav a { padding: 6px 8px; }
   .stats { display: none; }
   .inbox { grid-template-columns: 1fr; }
   .inbox .col.list-col { display: flex; }

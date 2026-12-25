@@ -9,6 +9,7 @@ import { EventsGateway } from './events.gateway';
 import { AuthController } from './modules/auth.controller';
 import { BusinessesController } from './modules/businesses.controller';
 import { ConversationsController } from './modules/conversations.controller';
+import { SettingsController } from './modules/settings.controller';
 import { SystemController } from './modules/system.controller';
 import { WebhookController } from './modules/webhook.controller';
 import { CONTAINER } from './tokens';
@@ -28,9 +29,16 @@ class ErrorFilter implements ExceptionFilter {
 
 @Module({
   imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }])],
-  controllers: [AuthController, WebhookController, ConversationsController, BusinessesController, SystemController],
+  controllers: [AuthController, WebhookController, ConversationsController, BusinessesController, SystemController, SettingsController],
   providers: [
-    { provide: CONTAINER, useFactory: () => buildContainer(loadEnv()) },
+    {
+      provide: CONTAINER,
+      useFactory: async () => {
+        const c = buildContainer(loadEnv());
+        await c.ready;
+        return c;
+      },
+    },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtGuard },
     { provide: APP_FILTER, useClass: ErrorFilter },

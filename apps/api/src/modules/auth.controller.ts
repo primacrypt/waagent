@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Post, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Inject, Post, UnauthorizedException } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import bcrypt from 'bcryptjs';
 import { authenticator } from 'otplib';
@@ -51,6 +51,19 @@ export class AuthController {
     if (!authenticator.check(b.otp, b.secret)) throw new UnauthorizedException('wrong otp');
     await this.app.pool.query(`UPDATE users SET mfa_secret_enc = $2 WHERE id = $1`, [user.id, encryptSecret(b.secret, this.app.env.CREDENTIALS_KEY)]);
     await this.app.pool.query(`INSERT INTO audit_logs (user_id, action) VALUES ($1, 'auth.mfa.enable')`, [user.id]);
+    return { ok: true };
+  }
+
+  /** Ganti password sendiri. Wajib password lama; password baru minimal 12 karakter. */
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('password')
+  async changePassword(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const b = parse(z.object({ currentPassword: z.string().min(1), newPassword: z.string().min(12, 'password baru minimal 12 karakter').max(200) }), body);
+    const u = (await this.app.pool.query(`SELECT password_hash FROM users WHERE id = $1`, [user.id])).rows[0];
+    if (!u || !(await bcrypt.compare(b.currentPassword, u.password_hash))) throw new UnauthorizedException('wrong_current_password');
+    if (b.currentPassword === b.newPassword) throw new BadRequestException('password baru harus berbeda dari password lama');
+    await this.app.pool.query(`UPDATE users SET password_hash = $2 WHERE id = $1`, [user.id, await bcrypt.hash(b.newPassword, 12)]);
+    await this.app.pool.query(`INSERT INTO audit_logs (user_id, action) VALUES ($1, 'auth.password.change')`, [user.id]);
     return { ok: true };
   }
 }

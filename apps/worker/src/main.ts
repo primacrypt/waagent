@@ -8,6 +8,7 @@ import { startWorkers } from './workers';
  */
 async function main() {
   const app = buildContainer(loadEnv());
+  await app.ready;
   const workers = startWorkers(app);
   console.log(`[worker] consuming: ${workers.map((w) => w.name).join(', ')} (provider: ${app.provider.name})`);
   const stop = async () => {

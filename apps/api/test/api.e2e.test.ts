@@ -149,4 +149,39 @@ describe('API end to end (real Postgres + Redis + BullMQ workers, mock WhatsApp)
     const idx = (await auth(http().get('/admin/embeddings')).expect(200)).body;
     expect(idx).toMatchObject({ current: expect.stringMatching(/^local-hash:/), knowledge: { stale: 0 }, running: false });
   });
+
+  it('changes the password: old password required, new one works, old one stops working', async () => {
+    await auth(http().post('/auth/password')).send({ currentPassword: 'wrong', newPassword: 'a brand new password' }).expect(401);
+    await auth(http().post('/auth/password')).send({ currentPassword: 'correct horse battery', newPassword: 'short' }).expect(400);
+    await auth(http().post('/auth/password')).send({ currentPassword: 'correct horse battery', newPassword: 'a brand new password' }).expect(201);
+    expect((await http().post('/auth/login').send({ email: 'owner@ordexhaust.test', password: 'correct horse battery' }).expect(401)).body.message).toBe('wrong email or password');
+    // new password accepted (MFA is on, so the next step asks for the code)
+    expect((await http().post('/auth/login').send({ email: 'owner@ordexhaust.test', password: 'a brand new password' }).expect(401)).body.message).toBe('otp_required');
+  });
+
+  it('settings: owner only, stored encrypted, secrets masked, applied without restart', async () => {
+    const viewerToken = (await http().post('/auth/login').send({ email: 'viewer@ordexhaust.test', password: 'viewer password 1' })).body.token;
+    await http().get('/admin/settings').set('authorization', `Bearer ${viewerToken}`).expect(403);
+    await http().put('/admin/settings').set('authorization', `Bearer ${viewerToken}`).send({ OPENAI_API_KEY: 'sk-test-viewer-0000' }).expect(403);
+
+    const before = (await auth(http().get('/admin/settings')).expect(200)).body;
+    expect(before.settings.find((x: { key: string }) => x.key === 'OPENAI_API_KEY').source).toBe(null);
+    await auth(http().put('/admin/settings')).send({ ANTHROPIC_MODEL: 'gpt-4' }).expect(400);
+
+    const put = (await auth(http().put('/admin/settings')).send({ OPENAI_API_KEY: 'sk-test-abcdefgh-1234', ANTHROPIC_MODEL: 'claude-haiku-5-5' }).expect(200)).body;
+    expect(put.embeddingChanged).toBe(true);
+    const key = put.settings.find((x: { key: string }) => x.key === 'OPENAI_API_KEY');
+    expect(key).toMatchObject({ source: 'dashboard', display: '…1234' });
+    expect(JSON.stringify(put)).not.toContain('sk-test-abcdefgh');
+    const row = (await c.pool.query(`SELECT value_enc FROM app_settings WHERE key = 'OPENAI_API_KEY'`)).rows[0];
+    expect(row.value_enc).not.toContain('sk-test');
+    expect((await auth(http().get('/admin/embeddings')).expect(200)).body.current).toMatch(/^openai:/);
+    expect(c.settings.current().ANTHROPIC_MODEL).toBe('claude-haiku-5-5');
+
+    const del = (await auth(http().put('/admin/settings')).send({ OPENAI_API_KEY: null, ANTHROPIC_MODEL: null }).expect(200)).body;
+    expect(del.embeddingChanged).toBe(true);
+    expect((await auth(http().get('/admin/embeddings')).expect(200)).body.current).toMatch(/^local-hash:/);
+    expect((await auth(http().post('/admin/settings/test')).send({ key: 'VOYAGE_API_KEY' }).expect(201)).body).toEqual({ ok: false, message: 'Key belum diisi.' });
+  });
 });
+

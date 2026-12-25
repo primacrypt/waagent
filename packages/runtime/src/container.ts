@@ -1,10 +1,10 @@
 import { createPool, Pool } from '@ordexhaust/db';
-import { aiFromEnv } from '@ordexhaust/ai';
 import { providerFromEnv, WhatsAppProvider } from '@ordexhaust/whatsapp';
 import { AiReplyService, ConversationService, DashboardQueries, EmbeddingIndexService, KnowledgeService, OutboundService, StyleService } from '@ordexhaust/core';
 import type IORedis from 'ioredis';
 import { Env } from './env';
 import { Queues, queueHooks, redisConnection } from './queues';
+import { DynamicEmbeddingProvider, DynamicLlmProvider, SettingsStore } from './settings';
 
 /** Wires every service once; shared by the API and the workers. */
 export interface Container {
@@ -20,6 +20,10 @@ export interface Container {
   embeddingIndex: EmbeddingIndexService;
   ai: AiReplyService;
   queries: DashboardQueries;
+  /** API key dan model AI (dashboard > Pengaturan, di atas .env). */
+  settings: SettingsStore;
+  /** Selesai setelah pengaturan pertama kali dibaca dari database. */
+  ready: Promise<void>;
   close(): Promise<void>;
 }
 
@@ -29,7 +33,10 @@ export function buildContainer(env: Env): Container {
   const queues = new Queues(redis);
   const hooks = queueHooks(queues, redis, env.AI_DEBOUNCE_MS);
   const provider = providerFromEnv(process.env);
-  const { llm, embeddings } = aiFromEnv(process.env);
+  const settings = new SettingsStore(pool, env.CREDENTIALS_KEY);
+  const ready = settings.refresh();
+  const llm = new DynamicLlmProvider(settings);
+  const embeddings = new DynamicEmbeddingProvider(settings);
   const conversations = new ConversationService(pool, hooks);
   const knowledge = new KnowledgeService(pool, embeddings);
   const style = new StyleService(pool, embeddings);
@@ -46,6 +53,8 @@ export function buildContainer(env: Env): Container {
     embeddingIndex: new EmbeddingIndexService(pool, embeddings),
     ai: new AiReplyService(pool, llm, conversations, knowledge, style),
     queries: new DashboardQueries(pool),
+    settings,
+    ready,
     async close() {
       await queues.close();
       redis.disconnect();
